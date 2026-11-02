@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 
-const CFG = { VERSION: '0.26.0', MIGRACION_ESPERADA: 17, URL_TTL: 3600 };
+const CFG = { VERSION: '0.27.0', MIGRACION_ESPERADA: 18, URL_TTL: 3600 };
 const $ = id => document.getElementById(id);
 const RX = /^(\d+)-([0-9a-fA-F]{32})-(\d{1,2})(?:\s*\((\d+)\))?\.(jpe?g|png)$/i;
 const MAX = 32, BUCKET = 'arkaphoto';
@@ -48,7 +48,7 @@ async function route(){
   document.querySelectorAll('#menu a').forEach(a=>a.classList.toggle('on', a.dataset.v===v));
   if(!lotes.size) await cargarTodo();
   if(v==='inicio') renderInicio();
-  if(v==='galerias'){ renderGalerias(true); }
+  if(v==='galerias'){ renderGalerias(true); revisarThumbs(); }
   if(v==='carga') mostrarCargaTab(cargaTab);
   if(v==='admin') { renderArbol(); renderAdminTags(); mostrarTab(adminTab); }
   if(v==='urls') colaEstado();
@@ -102,8 +102,15 @@ $('btnSalir').addEventListener('click', async ()=>{ await sb.auth.signOut(); lot
 
 // ---------- datos
 // PostgREST devuelve máximo 1000 filas por consulta: se pagina siempre
-async function todas(construir, tam=1000){
-  const out=[]; for(let desde=0;;desde+=tam){ const { data, error } = await construir().range(desde, desde+tam-1); if(error) throw error; out.push(...(data||[])); if(!data||data.length<tam) break; } return out;
+// Pagina PostgREST (tope 1000 filas) pidiendo 5 páginas en paralelo por ronda; antes era una por una (10 viajes para 10k fotos)
+async function todas(construir, tam=1000, paralelo=5){
+  const out=[];
+  for(let ronda=0;;ronda++){
+    const pags=await Promise.all(Array.from({length:paralelo},(_,i)=>{ const desde=(ronda*paralelo+i)*tam; return construir().range(desde, desde+tam-1); }));
+    let corta=false; for(const { data, error } of pags){ if(error) throw error; out.push(...(data||[])); if(!data||data.length<tam){ corta=true; break; } }
+    if(corta) break;
+  }
+  return out;
 }
 async function cargarTodo(){
   $('avisoDatos').hidden=true;
@@ -189,7 +196,7 @@ async function firmar(rutas){
 }
 const urlCache = new Map(); // ruta -> {url, exp}
 async function cargarImagenes(){
-  let data; try{ data = await todas(()=>sb.from('arkaphoto_imagenes').select('id,lote,seq,ext,ruta,bytes,origen,favorita,oculta,ancho,alto,creado_en').order('lote').order('seq')); }
+  let data; try{ data = await todas(()=>sb.from('arkaphoto_imagenes').select('id,lote,seq,ext,ruta,thumb_ruta,bytes,origen,favorita,oculta,ancho,alto,creado_en').order('lote').order('seq')); }
   catch(e){ avisoDatos('imágenes',e); return; }
   lotes.clear();
   for(const r of data){
@@ -197,25 +204,37 @@ async function cargarImagenes(){
     if(!lotes.has(r.lote)) lotes.set(r.lote,{ts,hash,ext:r.ext,items:new Map(),cargaEn:0});
     const Lr=lotes.get(r.lote); const ce=Date.parse(r.creado_en)||0; if(ce>Lr.cargaEn) Lr.cargaEn=ce;
     const c=urlCache.get(r.ruta); const url = c && c.exp>Date.now() ? c.url : '';
-    lotes.get(r.lote).items.set(r.seq,{id:r.id,url,origen:r.origen,bytes:r.bytes||0,favorita:!!r.favorita,oculta:!!r.oculta,ruta:r.ruta,ancho:r.ancho,alto:r.alto});
+    const ct=r.thumb_ruta?urlCache.get(r.thumb_ruta):null; const turl = r.thumb_ruta ? (ct && ct.exp>Date.now() ? ct.url : '') : url;
+    lotes.get(r.lote).items.set(r.seq,{id:r.id,url,turl,thumb:r.thumb_ruta||'',origen:r.origen,bytes:r.bytes||0,favorita:!!r.favorita,oculta:!!r.oculta,ruta:r.ruta,ancho:r.ancho,alto:r.alto});
   }
 }
 // Firma solo las imágenes que se van a mostrar (por lotes), con caché hasta 5 min antes de caducar
-async function asegurarUrls(keys){
+// modo 'orig' firma los originales (pase, guardar, abrir, ZIP); modo 'thumb' firma las miniaturas (rejillas) y, si una foto aún no tiene, su original
+async function asegurarUrls(keys, modo='orig'){
   const rutas=[]; const items=[];
-  for(const k of keys){ const L=lotes.get(k); if(!L) continue; for(const it of L.items.values()){ if(!it.url){ rutas.push(it.ruta); items.push(it); } } }
+  for(const k of keys){ const L=lotes.get(k); if(!L) continue; for(const it of L.items.values()){
+    const r = modo==='thumb' ? (it.thumb||it.ruta) : it.ruta; const ya = modo==='thumb' ? it.turl : it.url; if(!ya){ rutas.push(r); items.push(it); } } }
   if(!rutas.length) return false;
-  for(let i=0;i<rutas.length;i+=500){ const m=await firmar(rutas.slice(i,i+500)); for(const it of items.slice(i,i+500)){ const u=m.get(it.ruta); if(u){ it.url=u; urlCache.set(it.ruta,{url:u,exp:Date.now()+(CFG.URL_TTL-300)*1000}); } } }
+  for(let i=0;i<rutas.length;i+=500){ const m=await firmar(rutas.slice(i,i+500)); items.slice(i,i+500).forEach((it,j)=>{ const r=rutas[i+j], u=m.get(r); if(!u) return;
+    urlCache.set(r,{url:u,exp:Date.now()+(CFG.URL_TTL-300)*1000});
+    if(modo==='thumb'){ it.turl=u; if(!it.thumb) it.url=u; } else { it.url=u; if(!it.thumb) it.turl=u; } }); }
   return true;
 }
 // Pone src a las imágenes del DOM que esperan URL (data-ruta) tras firmar
 async function hidratarImgs(cont){
   const keys=[...new Set([...cont.querySelectorAll('[data-lote]')].map(e=>e.dataset.lote))];
-  if(!(await asegurarUrls(keys))) return;
-  const porRuta=new Map(); for(const k of keys){ const L=lotes.get(k); if(L) for(const it of L.items.values()) porRuta.set(it.ruta,it); }
-  cont.querySelectorAll('img[data-ruta]').forEach(im=>{ const it=porRuta.get(im.dataset.ruta); if(it?.url){ im.src=it.url; im.removeAttribute('data-ruta'); } });
+  if(!(await asegurarUrls(keys,'thumb'))) return;
+  const porRuta=new Map(); for(const k of keys){ const L=lotes.get(k); if(L) for(const it of L.items.values()){ porRuta.set(it.ruta,it); if(it.thumb) porRuta.set(it.thumb,it); } }
+  cont.querySelectorAll('img[data-ruta]').forEach(im=>{ const it=porRuta.get(im.dataset.ruta); if(it?.turl){ im.src=it.turl; im.removeAttribute('data-ruta'); } });
   if(vistaActual()==='galerias') completarDimensiones();
 }
+// Si una miniatura no carga (objeto ausente), cae al original firmado
+document.addEventListener('error', async e=>{
+  const im=e.target; if(!(im instanceof HTMLImageElement) || !im.src || im.dataset.caida) return; im.dataset.caida='1';
+  const sec=im.closest('[data-lote]'); const seq=Number(im.dataset.seq); if(!sec||!seq) return; const L=lotes.get(sec.dataset.lote); const it=L?.items.get(seq); if(!it||!it.thumb) return;
+  await asegurarUrls([sec.dataset.lote]); if(it.url && im.src!==it.url) im.src=it.url;
+}, true);
+const srcThumb = it => it.turl ? `src="${esc(it.turl)}"` : `data-ruta="${esc(it.thumb||it.ruta)}"`;
 $('fCfg').addEventListener('submit', async e=>{
   e.preventDefault();
   cfg.base = $('baseUrl').value.trim().replace(/\/+$/,'');
@@ -394,11 +413,39 @@ function pasaFiltro(key, L, r, meta){
   return true;
 }
 const GAL_PAG = 30; let galPag = 1;
+// Precarga de galerías contiguas: firma las miniaturas de la página siguiente y las pide en segundo plano (≈30 KB cada una)
+let precargaT=0;
+function precargar(keys){
+  if(!keys.length) return; clearTimeout(precargaT);
+  precargaT=setTimeout(async ()=>{
+    if(vistaActual()!=='galerias') return;
+    await asegurarUrls(keys,'thumb'); let n=0;
+    for(const k of keys){ const L=lotes.get(k); if(!L) continue; for(const it of L.items.values()){ if(it.oculta||!it.turl||n>=400) continue; const im=new Image(); im.decoding='async'; im.src=it.turl; n++; } }
+  }, 600);
+}
+// Miniaturas pendientes (fotos cargadas antes de v0.27.0 o cuya miniatura falló): aviso y backfill en bucle
+let thumbsCorriendo=false;
+async function revisarThumbs(){
+  const r=await post('/api/thumbs',{ pendientes:true },true); if(!r.ok) return;
+  const n=r.j.pendientes||0; $('galThumbs').hidden=!n; if(n) $('galThumbsTxt').textContent=`${n.toLocaleString('es-MX')} fotos sin miniatura: la galería carga sus originales (lento y pesado).`;
+}
+$('btnThumbs').addEventListener('click', async ()=>{
+  if(thumbsCorriendo){ thumbsCorriendo=false; $('btnThumbs').textContent='Generar miniaturas'; return; }
+  thumbsCorriendo=true; $('btnThumbs').textContent='Pausar'; let hechas=0;
+  while(thumbsCorriendo){
+    const r=await post('/api/thumbs',{ backfill:true, n:90 },true);
+    if(!r.ok){ toast('Miniaturas: '+(r.j.error||r.status)); break; }
+    hechas+=r.j.hechas; $('galThumbsTxt').textContent=`Generando miniaturas… ${hechas.toLocaleString('es-MX')} hechas · ${(r.j.restantes||0).toLocaleString('es-MX')} restantes${r.j.errores?.length?` · ${r.j.errores.length} errores en esta tanda`:''}`;
+    if(!r.j.restantes || (!r.j.hechas && r.j.errores?.length)) break;
+  }
+  thumbsCorriendo=false; $('btnThumbs').textContent='Generar miniaturas';
+  await cargarImagenes(); renderGalerias(); await revisarThumbs(); toast(`Miniaturas: ${hechas} generadas`);
+});
 function renderGalerias(reset=false){
   const rapidas=[...clasif.values()].filter(c=>c.nivel===2 && c.rapida && (c.alias||'').trim()).sort((a,b)=>a.alias.localeCompare(b.alias,'es',{sensitivity:'base'}));
   if(reset) galPag=1;
   pintaCascada(); pintaTagsFiltro();
-  let total=0, fav=0, visibles=0; const parts=[];
+  let total=0, fav=0, visibles=0; const parts=[], siguientes=[];
   const cmp = { 'carga-desc':(a,b)=>b[1].cargaEn-a[1].cargaEn, 'carga-asc':(a,b)=>a[1].cargaEn-b[1].cargaEn, 'lote-desc':(a,b)=>fechaLote(b[0])-fechaLote(a[0]), 'lote-asc':(a,b)=>fechaLote(a[0])-fechaLote(b[0]), 'nombre':(a,b)=>etiqueta(a[0]).localeCompare(etiqueta(b[0])) }[galOrden] || ((a,b)=>b[1].cargaEn-a[1].cargaEn);
   const ordenadas=[...lotes.entries()].sort(cmp); $('galOrden').value=galOrden;
   for(const [key,L] of ordenadas){
@@ -412,17 +459,17 @@ function renderGalerias(reset=false){
         if(galFiltro==='fav' && !it.favorita) continue;
         if(galFiltro==='ocultas' ? !it.oculta : (it.oculta && !ed)) continue;
         if(fil.fmt && formatoDe(it)!==fil.fmt) continue;
-        cards.push(`<figure class="gc ${it.oculta?'oc':''} ${pseq===i?'portada':''}" data-id="${it.id}" data-seq="${i}"><img loading="lazy" ${it.url?`src="${esc(it.url)}"`:`data-ruta="${esc(it.ruta)}"`} alt="${esc(nombre(L,i))}" data-seq="${i}">
+        cards.push(`<figure class="gc ${it.oculta?'oc':''} ${pseq===i?'portada':''}" data-id="${it.id}" data-seq="${i}"><img loading="lazy" decoding="async" ${srcThumb(it)} alt="${esc(nombre(L,i))}" data-seq="${i}">
           <span class="n">${i}</span>
           <div class="ov"><button class="fav ${it.favorita?'on':''}" title="Favorita" data-id="${it.id}">${it.favorita?'★':'☆'}</button><button class="hid ${it.oculta?'on':''}" title="${it.oculta?'Mostrar':'Esconder'}" data-id="${it.id}">✕</button></div>
           <div class="ov bot"><button class="sav" title="Guardar foto" data-seq="${i}">💾</button><button class="opn" title="Abrir en otra pestaña" data-seq="${i}">🔍</button></div>
           ${galVista==='lista'?`<div class="fila"><span class="key">${esc(nombre(L,i))}</span><span>${fmt(it.bytes)}</span><span>${it.ancho?`${it.ancho}×${it.alto} · ${formatoDe(it)}`:'sin medir'}</span><span class="pill ${it.origen==='traida'?'ok':'warn'}">${it.origen}</span>${it.favorita?'<span class="pill ok">★</span>':''}${it.oculta?'<span class="pill miss">oculta</span>':''}</div>`:''}
-          ${ed?`<figcaption><b>${i}</b><span class="pill ${it.origen==='traida'?'ok':'warn'}">${it.origen}</span>${pseq===i?'<span class="pill ok">portada</span>':`<button class="quiet mkp" data-seq="${i}" style="padding:2px 6px;font-size:.72rem">portada</button>`}<a href="${esc(it.url)}" target="_blank" rel="noopener">abrir</a></figcaption>`:''}</figure>`);
+          ${ed?`<figcaption><b>${i}</b><span class="pill ${it.origen==='traida'?'ok':'warn'}">${it.origen}</span>${pseq===i?'<span class="pill ok">portada</span>':`<button class="quiet mkp" data-seq="${i}" style="padding:2px 6px;font-size:.72rem">portada</button>`}<button class="quiet opn" data-seq="${i}" style="padding:2px 6px;font-size:.72rem">abrir</button></figcaption>`:''}</figure>`);
       } else if(galFiltro!=='fav' && galFiltro!=='ocultas' && !fil.fmt) cards.push(`<figure class="gc"><div class="cell miss" style="aspect-ratio:1;border:0;border-radius:0">${i}</div>${ed?`<figcaption><b>${i}</b><span class="pill miss">falta</span></figcaption>`:''}</figure>`);
     }
     if(!cards.length) continue;
     visibles++;
-    if(visibles>galPag*GAL_PAG) continue;
+    if(visibles>galPag*GAL_PAG){ if(visibles<=(galPag+1)*GAL_PAG) siguientes.push(key); continue; }
     const tg=tagsDe(key).map(t=>`<span class="tag">${esc(t.nombre)}<button type="button" class="qdel" data-id="${t.id}" title="Quitar tag">✕</button></span>`).join('');
     const subAct=rutaClasif(meta.clasif_id)[1]?.id||'';
     const qc=rapidas.length?`<select class="qclas" data-lote="${esc(key)}" title="Clasificación rápida (alias de subcategoría)"><option value="">⚡ rápida</option>${rapidas.map(c=>`<option value="${c.id}"${c.id===subAct?' selected':''}>${esc(c.alias)}</option>`).join('')}</select>`:'';
@@ -431,13 +478,13 @@ function renderGalerias(reset=false){
         <div class="izq"><span class="etq" title="${esc(key)} · lote ${fmtFecha(fechaLote(key))} · cargado ${L.cargaEn?fmtFecha(new Date(L.cargaEn)):'—'}">${esc(etiqueta(key))}</span>${meta.clasif_id?'':'<span class="pill warn">sin clasificar</span>'}${qc}${r.fav?`<span class="pill ok">★ ${r.fav}</span>`:''}<span class="tags">${tg}</span></div>
         <div class="der">${barra(r.n, r.hasta, !!meta.sondeado_en)}${r.ocultas?`<span class="pill warn" title="ocultas">✕ ${r.ocultas}</span>`:''}<button class="tgl pase" data-lote="${esc(key)}" title="Pase de diapositivas">▶ Pase</button><button class="tgl zip" data-lote="${esc(key)}" title="Descargar ZIP">↓ ZIP</button><button class="tgl colap" data-lote="${esc(key)}">${colapsados.has(key)?'Expandir':'Colapsar'}</button><span class="qtag"><button class="qadd" data-lote="${esc(key)}">+ Tag</button></span><button class="ed" data-lote="${esc(key)}">Editar</button></div>
       </div>
-      ${pseq?`<div class="cover"><img ${L.items.get(pseq).url?`src="${esc(L.items.get(pseq).url)}"`:`data-ruta="${esc(L.items.get(pseq).ruta)}"`} alt="portada" data-seq="${pseq}"><span class="n">portada · ${pseq}</span></div>`:'<div class="cover note">Sin fotos visibles</div>'}
+      ${pseq?`<div class="cover"><img decoding="async" ${srcThumb(L.items.get(pseq))} alt="portada" data-seq="${pseq}"><span class="n">portada · ${pseq}</span></div>`:'<div class="cover note">Sin fotos visibles</div>'}
       <div class="gal ${galVista==='2x'?'x2':galVista==='lista'?'lista':''}">${cards.join('')}</div></section>`);
   }
   const faltanPag = visibles - Math.min(visibles, galPag*GAL_PAG);
   $('galBody').innerHTML = (parts.join('') || '<p class="note">Nada que mostrar con este filtro.</p>') + (faltanPag>0?`<div class="row" style="justify-content:center;margin:12px 0"><button id="btnGalMas" class="primary">Mostrar más (${faltanPag} galerías restantes)</button></div>`:'');
   $('btnGalMas')?.addEventListener('click',()=>{ galPag++; renderGalerias(); });
-  hidratarImgs($('galBody'));
+  hidratarImgs($('galBody')).then(()=>precargar(siguientes));
   document.querySelectorAll('#galVista button').forEach(b=>b.classList.toggle('on',b.dataset.v===galVista));
   $('btnColapsar').textContent = [...lotes.keys()].every(k=>colapsados.has(k)) && lotes.size ? 'Expandir todo' : 'Colapsar todo';
   $('galStats').textContent = `${visibles} de ${lotes.size} galerías · ${total} imágenes · ${fav} favoritas`;
@@ -601,6 +648,10 @@ async function addFiles(list){
     if(porLote.size) await cargarImagenes();
     $('upStatus').textContent = `${elegidos.length} imágenes subidas.` + (mej?` ${mej} reemplazadas por su PNG del origen (mejor calidad).`:disp?` ${disp} PNG disponibles no se pudieron reemplazar.`:' Sin PNG mejor en el origen.');
   }
+  // Miniaturas de lo recién subido (servidor, desde el bucket)
+  { const porLote=new Map(); elegidos.forEach(({m})=>{ const k=`${m[1]}-${m[2].toLowerCase()}`; if(!porLote.has(k)) porLote.set(k,[]); porLote.get(k).push(parseInt(m[3],10)); });
+    let i=0; for(const [k,seqs] of porLote){ $('upStatus').textContent=`Generando miniaturas… lote ${++i} de ${porLote.size}`; await post('/api/thumbs',{ lote:k, seqs },true); }
+    if(porLote.size) await cargarImagenes(); $('upStatus').textContent=`${elegidos.length} imágenes subidas.`; }
   $('upStatus').textContent += ' · Sondeando tamaño de lote en la ruta pública…';
   const n=await sondear(nuevos); $('upStatus').textContent = $('upStatus').textContent.replace(' · Sondeando tamaño de lote en la ruta pública…', n?` · ${n} lote(s) sondeados`:'');
   mostrarCargaTab('cargar');
@@ -693,7 +744,7 @@ function render(){
     for(let i=1;i<=MAX;i++){
       const c=document.createElement('div'); c.className='cell'; c.dataset.n=i;
       const it=L.items.get(i);
-      if(it){ c.classList.add('has'); if(it.origen==='traida') c.classList.add('traida'); const im=document.createElement('img'); im.loading='lazy'; if(it.url) im.src=it.url; else im.dataset.ruta=it.ruta; im.alt=nombre(L,i); c.appendChild(im); }
+      if(it){ c.classList.add('has'); if(it.origen==='traida') c.classList.add('traida'); const im=document.createElement('img'); im.loading='lazy'; im.decoding='async'; im.dataset.seq=i; if(it.turl) im.src=it.turl; else im.dataset.ruta=it.thumb||it.ruta; im.alt=nombre(L,i); c.appendChild(im); }
       else if(i<=hasta){ c.classList.add('miss'); c.textContent=i; }
       else { c.classList.add('out'); c.textContent=i; }
       c.title=nombre(L,i)+(it?` · ${it.origen}`:i<=hasta?' · falta':' · fuera de rango');
@@ -1064,7 +1115,7 @@ $('btnValidar').addEventListener('click', async ()=>{
   for(const [key,L] of lotes){
     const { data, error } = await sb.storage.from(BUCKET).list(`${session.user.id}/${key}`,{limit:200});
     if(error){ ul.insertAdjacentHTML('beforeend',`<li><span class="n">!</span><span>${esc(key)}</span><span class="note">${esc(error.message)}</span></li>`); continue; }
-    const enBucket=new Set((data||[]).map(o=>o.name));
+    const enBucket=new Set((data||[]).filter(o=>o.id).map(o=>o.name)); // sin carpetas (t/ = miniaturas)
     for(const [seq,it] of L.items){ const n=nombre(L,seq); if(enBucket.has(n)){ ok++; enBucket.delete(n);} else { sinObjeto++; ul.insertAdjacentHTML('beforeend',`<li><span class="n">!</span><span>${esc(n)}</span><span class="note">registrada pero sin archivo en el bucket</span></li>`);} }
     for(const n of enBucket){ huerfanos++; ul.insertAdjacentHTML('beforeend',`<li><span class="n">!</span><span>${esc(key+'/'+n)}</span><span class="note">archivo en el bucket sin registro</span></li>`); }
   }

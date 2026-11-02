@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { conVersion } from './_version.js';
 import { dimensiones } from './_dims.js';
 import { pow2, hostPermitido, conExt, UA, sondearTamano, bajarSeq } from './_origen.js';
+import { generarThumb } from './_thumb.js';
 
 export const config = { maxDuration: 60 };
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -102,9 +103,10 @@ export default async function handler(req, res) {
         if (up.error) throw new Error(up.error.message);
         const { ancho, alto } = dimensiones(buf);
         const ins = await admin.from('arkaphoto_imagenes').upsert(
-          { user_id: user.id, lote: t.lote, seq: t.seq, ext: t.ext, nombre: t.nombre, ruta, bytes: buf.length, origen: 'traida', url_origen: t.url, ancho, alto },
-          { onConflict: 'user_id,lote,seq' });
+          { user_id: user.id, lote: t.lote, seq: t.seq, ext: t.ext, nombre: t.nombre, ruta, bytes: buf.length, origen: 'traida', url_origen: t.url, ancho, alto, thumb_ruta: null },
+          { onConflict: 'user_id,lote,seq' }).select('id').single();
         if (ins.error) throw new Error(ins.error.message);
+        try { await generarThumb(admin, { id: ins.data.id, user_id: user.id, lote: t.lote, seq: t.seq, ruta }, buf); } catch (e) { res_.sinThumb = (res_.sinThumb || 0) + 1; }
         if (t.clasif_id && !clasificados.has(t.lote)) {
           clasificados.add(t.lote);
           await admin.from('arkaphoto_lotes').upsert({ user_id: user.id, lote: t.lote, clasif_id: t.clasif_id, actualizado: new Date().toISOString() }, { onConflict: 'user_id,lote' });

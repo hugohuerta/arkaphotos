@@ -29,6 +29,10 @@ supabase/11_dimensiones.sql ancho/alto por foto
 supabase/12_cola.sql      cola persistente de URLs
 supabase/13_cola_clasif.sql clasificación elegida al encolar
 supabase/14_ritmo_cola.sql ritmo de descarga de la cola
+supabase/15_validado.sql  marca "validado previamente" en lotes
+supabase/16_clasif_orden.sql orden de las listas de clasificación
+supabase/17_clasif_alias.sql alias y clasificación rápida
+supabase/18_miniaturas.sql miniaturas (thumb_ruta)
 public/app.js            JS de la app (separado del HTML por la CSP)
 api/version.js           { app, version, migracion_esperada, migracion_aplicada }
 vercel.json              cabeceras de seguridad (CSP, HSTS, no-referrer)
@@ -36,7 +40,7 @@ vercel.json              cabeceras de seguridad (CSP, HSTS, no-referrer)
 
 ## 1. Supabase
 
-1. Crear proyecto. SQL Editor → ejecutar `supabase/01_inicial.sql`, `02_otp.sql`, `03_seguridad.sql`, `04_grants.sql`, `05_galerias.sql`, `06_clasificacion.sql`, `07_tags.sql`, `08_clasif_por_foto.sql`, `09_ocultas_portada.sql`, `10_tamano_lote.sql`, `11_dimensiones.sql`, `12_cola.sql`, `13_cola_clasif.sql` y `14_ritmo_cola.sql` en orden.
+1. Crear proyecto. SQL Editor → ejecutar `supabase/01_inicial.sql`, `02_otp.sql`, `03_seguridad.sql`, `04_grants.sql`, `05_galerias.sql`, `06_clasificacion.sql`, `07_tags.sql`, `08_clasif_por_foto.sql`, `09_ocultas_portada.sql`, `10_tamano_lote.sql`, `11_dimensiones.sql`, `12_cola.sql`, `13_cola_clasif.sql`, `14_ritmo_cola.sql`, `15_validado.sql`, `16_clasif_orden.sql`, `17_clasif_alias.sql` y `18_miniaturas.sql` en orden.
 2. **Authentication → Providers → Email**: dejar habilitado (la sesión se abre con un enlace mágico generado en servidor; el correo lo manda Resend, no Supabase).
 3. Copiar de **Project Settings → API**: Project URL, anon key, service_role key.
 

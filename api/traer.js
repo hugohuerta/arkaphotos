@@ -7,6 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 import { conVersion } from './_version.js';
 import { dimensiones } from './_dims.js';
 import { hostPermitido, conExt, UA, bajarSeq } from './_origen.js';
+import { generarThumb } from './_thumb.js';
 
 export const config = { maxDuration: 60 };
 
@@ -93,9 +94,10 @@ export default async function handler(req, res) {
         if (up.error) { Object.assign(t, { ok: false, status: 500, error: up.error.message }); continue; }
         const { ancho, alto } = dimensiones(buf);
         const ins = await admin.from('arkaphoto_imagenes').upsert(
-          { user_id: user.id, lote: t.lote, seq: t.seq, ext: t.ext, nombre: t.nombre, ruta, bytes: buf.length, origen: 'traida', url_origen: t.url, ancho, alto },
-          { onConflict: 'user_id,lote,seq' });
+          { user_id: user.id, lote: t.lote, seq: t.seq, ext: t.ext, nombre: t.nombre, ruta, bytes: buf.length, origen: 'traida', url_origen: t.url, ancho, alto, thumb_ruta: null },
+          { onConflict: 'user_id,lote,seq' }).select('id').single();
         if (ins.error) { Object.assign(t, { ok: false, status: 500, error: ins.error.message }); continue; }
+        try { await generarThumb(admin, { id: ins.data.id, user_id: user.id, lote: t.lote, seq: t.seq, ruta }, buf); } catch { /* se genera después por backfill */ }
         Object.assign(t, { ok: true, bytes: buf.length, ruta });
       } catch (e) { Object.assign(t, { ok: false, status: 0, error: String(e.message || e) }); }
     }

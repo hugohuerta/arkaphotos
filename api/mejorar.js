@@ -7,6 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 import { conVersion } from './_version.js';
 import { dimensiones } from './_dims.js';
 import { hostPermitido, existeSeq, UA } from './_origen.js';
+import { generarThumb } from './_thumb.js';
 
 export const config = { maxDuration: 60 };
 const RX_LOTE = /^\d+-[0-9a-f]{32}$/;
@@ -59,6 +60,7 @@ export default async function handler(req, res) {
       const upd = await admin.from('arkaphoto_imagenes').update({ ext: 'png', nombre, ruta, bytes: buf.length, ancho, alto, url_origen: url }).eq('id', f.id);
       if (upd.error) { errores.push(`${f.seq}: ${upd.error.message}`); continue; }
       if (f.ruta && f.ruta !== ruta) await admin.storage.from('arkaphoto').remove([f.ruta]);
+      try { await generarThumb(admin, { id: f.id, user_id: user.id, lote, seq: f.seq, ruta }, buf); } catch { /* backfill */ }
       mejoradas.push(f.seq);
       if (pausa) await dormir(pausa);
     } catch (e) { errores.push(`${f.seq}: ${String(e.message || e).slice(0, 120)}`); }
