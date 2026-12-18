@@ -9,16 +9,16 @@
     "restauracion": null
   },
   "sello": {
-    "at": "2026-12-18T03:31:16.416Z",
+    "at": "2026-12-18T03:45:11.560Z",
     "origen": "sello.js",
     "rama": "main",
-    "commit_base": "5210b87",
-    "commit_base_fecha": "2026-11-02T08:42:15-06:00",
-    "archivos": 34,
+    "commit_base": "d2c78e4",
+    "commit_base_fecha": "2026-12-17T21:31:37-06:00",
+    "archivos": 7,
     "versiones": {
-      "index.html": "0.28.0"
+      "index.html": "0.29.0"
     },
-    "api": "0.28.0",
+    "api": "0.29.0",
     "migracion": 18,
     "edge": {},
     "verificar": "44 OK · 2 avisos · 0 errores"

@@ -1,7 +1,7 @@
-// ARKAPHOTO v0.28.0 — adopción del protocolo de entrega 1.5: Sistema muestra protocolo, sello del repo y controles; fechas DD/MM/AAAA
+// ARKAPHOTO v0.29.0 — consulta más ligera: miniaturas en caché local, carga y firma por galería visible, pase con miniatura inmediata
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 
-const CFG = { VERSION: '0.28.0', MIGRACION_ESPERADA: 18, PROTOCOLO: '1.5', URL_TTL: 3600 };
+const CFG = { VERSION: '0.29.0', MIGRACION_ESPERADA: 18, PROTOCOLO: '1.5', URL_TTL: 3600 };
 // Funciones de api/ que Sistema verifica por su header x-app-version (scripts/verificar.js exige que estén todas; /api/version va aparte)
 const ENDPOINTS = ['/api/config','/api/auth/send','/api/auth/verify','/api/traer','/api/sondear','/api/cola','/api/mejorar','/api/thumbs'];
 // Controles de operación (protocolo §13–14): nombre visible y periodicidad en días
@@ -103,7 +103,7 @@ $('btnOtro').addEventListener('click', ()=>{ $('fCode').hidden=true; $('fEmail')
 function aplicarAncho(on){ document.documentElement.classList.toggle('ancho', on); $('btnAncho').textContent = on ? '⟷ Normal' : '⟷ Ancho'; try{ localStorage.setItem('arkaphoto-ancho', on?'1':'0'); }catch{} }
 try{ aplicarAncho(localStorage.getItem('arkaphoto-ancho')==='1'); }catch{}
 $('btnAncho').addEventListener('click', ()=>aplicarAncho(!document.documentElement.classList.contains('ancho')));
-$('btnSalir').addEventListener('click', async ()=>{ await sb.auth.signOut(); lotes.clear(); show('vLogin'); });
+$('btnSalir').addEventListener('click', async ()=>{ await sb.auth.signOut(); lotes.clear(); urlCache.clear(); await olvidarMinis(); show('vLogin'); });
 
 // ---------- datos
 // PostgREST devuelve máximo 1000 filas por consulta: se pagina siempre
@@ -126,6 +126,7 @@ async function cargarTodo(){
   cfg.conc = Number(c?.cola_concurrencia ?? 1); cfg.pausa = Number(c?.cola_pausa_ms ?? 1500); cfg.tanda = Number(c?.cola_tanda ?? 12); cfg.espera = Number(c?.cola_espera_s ?? 10);
   $('baseUrl').value = cfg.base; $('tarifa').value = cfg.tarifa; $('gbInc').value = cfg.gbInc; pintaRitmo();
   await Promise.all([cargarClasif(), cargarLotesMeta(), cargarTags(), cargarImagenes()]);
+  setTimeout(podarMini, 8000);
 }
 async function cargarTags(){
   let t, lt; try{ [t, lt] = await Promise.all([ todas(()=>sb.from('arkaphoto_tags').select('id,nombre').order('nombre')), todas(()=>sb.from('arkaphoto_lote_tags').select('lote,tag_id').order('lote')) ]); }catch(e){ avisoDatos('tags',e); return; }
@@ -210,6 +211,7 @@ async function firmar(rutas){
   return new Map(data.map(d=>[d.path, d.signedUrl]));
 }
 const urlCache = new Map(); // ruta -> {url, exp}
+const vigente = ruta => { const c=urlCache.get(ruta); return c && c.exp>Date.now() ? c.url : ''; };
 async function cargarImagenes(){
   let data; try{ data = await todas(()=>sb.from('arkaphoto_imagenes').select('id,lote,seq,ext,ruta,thumb_ruta,bytes,origen,favorita,oculta,ancho,alto,creado_en').order('lote').order('seq')); }
   catch(e){ avisoDatos('imágenes',e); return; }
@@ -218,29 +220,88 @@ async function cargarImagenes(){
     const [ts,hash] = r.lote.split('-');
     if(!lotes.has(r.lote)) lotes.set(r.lote,{ts,hash,ext:r.ext,items:new Map(),cargaEn:0});
     const Lr=lotes.get(r.lote); const ce=Date.parse(r.creado_en)||0; if(ce>Lr.cargaEn) Lr.cargaEn=ce;
-    const c=urlCache.get(r.ruta); const url = c && c.exp>Date.now() ? c.url : '';
-    const ct=r.thumb_ruta?urlCache.get(r.thumb_ruta):null; const turl = r.thumb_ruta ? (ct && ct.exp>Date.now() ? ct.url : '') : url;
+    const url = vigente(r.ruta); const turl = r.thumb_ruta ? vigente(r.thumb_ruta) : url;
     lotes.get(r.lote).items.set(r.seq,{id:r.id,url,turl,thumb:r.thumb_ruta||'',origen:r.origen,bytes:r.bytes||0,favorita:!!r.favorita,oculta:!!r.oculta,ruta:r.ruta,ancho:r.ancho,alto:r.alto});
   }
 }
-// Firma solo las imágenes que se van a mostrar (por lotes), con caché hasta 5 min antes de caducar
-// modo 'orig' firma los originales (pase, guardar, abrir, ZIP); modo 'thumb' firma las miniaturas (rejillas) y, si una foto aún no tiene, su original
-async function asegurarUrls(keys, modo='orig'){
-  const rutas=[]; const items=[];
-  for(const k of keys){ const L=lotes.get(k); if(!L) continue; for(const it of L.items.values()){
-    const r = modo==='thumb' ? (it.thumb||it.ruta) : it.ruta; const ya = modo==='thumb' ? it.turl : it.url; if(!ya){ rutas.push(r); items.push(it); } } }
+// Firma lo que falte de una lista de fotos, con caché hasta 5 min antes de caducar; una URL guardada pero vencida se vuelve a firmar.
+// modo 'orig' firma los originales (pase, guardar, abrir, ZIP); modo 'thumb' firma las miniaturas y, si una foto aún no tiene, su original
+async function firmarItems(items, modo='orig'){
+  const rutas=[], pend=[];
+  const poner=(it,u)=>{ if(modo==='thumb'){ it.turl=u; if(!it.thumb) it.url=u; } else { it.url=u; if(!it.thumb) it.turl=u; } };
+  for(const it of items){ const r = modo==='thumb' ? (it.thumb||it.ruta) : it.ruta; const u=vigente(r); if(u) poner(it,u); else { rutas.push(r); pend.push(it); } }
   if(!rutas.length) return false;
-  for(let i=0;i<rutas.length;i+=500){ const m=await firmar(rutas.slice(i,i+500)); items.slice(i,i+500).forEach((it,j)=>{ const r=rutas[i+j], u=m.get(r); if(!u) return;
-    urlCache.set(r,{url:u,exp:Date.now()+(CFG.URL_TTL-300)*1000});
-    if(modo==='thumb'){ it.turl=u; if(!it.thumb) it.url=u; } else { it.url=u; if(!it.thumb) it.turl=u; } }); }
+  const tandas=[]; for(let i=0;i<rutas.length;i+=500) tandas.push(firmar(rutas.slice(i,i+500)));
+  const mapas=await Promise.all(tandas);
+  pend.forEach((it,j)=>{ const r=rutas[j], u=mapas[Math.floor(j/500)].get(r); if(!u) return; urlCache.set(r,{url:u,exp:Date.now()+(CFG.URL_TTL-300)*1000}); poner(it,u); });
   return true;
 }
-// Pone src a las imágenes del DOM que esperan URL (data-ruta) tras firmar
-async function hidratarImgs(cont){
-  const keys=[...new Set([...cont.querySelectorAll('[data-lote]')].map(e=>e.dataset.lote))];
-  if(!(await asegurarUrls(keys,'thumb'))) return;
-  const porRuta=new Map(); for(const k of keys){ const L=lotes.get(k); if(L) for(const it of L.items.values()){ porRuta.set(it.ruta,it); if(it.thumb) porRuta.set(it.thumb,it); } }
-  cont.querySelectorAll('img[data-ruta]').forEach(im=>{ const it=porRuta.get(im.dataset.ruta); if(it?.turl){ im.src=it.turl; im.removeAttribute('data-ruta'); } });
+async function asegurarUrls(keys, modo='orig'){
+  const items=[]; for(const k of keys){ const L=lotes.get(k); if(L) items.push(...L.items.values()); }
+  return firmarItems(items, modo);
+}
+
+// ---------- miniaturas: caché local y carga por galería visible
+// Cada miniatura se baja una sola vez y se guarda en el navegador (Cache Storage) con una clave estable: su ruta y el tamaño del original.
+// La URL firmada cambia cada hora y por eso el caché HTTP del navegador nunca acertaba; con la copia local, volver a una galería
+// no pide ni firma ni descarga. Se borra al salir de la sesión. Sin Cache Storage (contexto no seguro) todo sigue funcionando sin copia local.
+const MINI_CACHE = 'arkaphoto-mini-v1', MINI_MAX = 6000, MINI_MEM = 4000, MINI_PARALELO = 6;
+const miniMem = new Map();   // clave -> blob: URL viva en esta pestaña
+const claveMini = it => it.thumb ? `${it.thumb}?b=${it.bytes||0}` : '';
+const reqMini = clave => '/_mini/' + encodeURI(clave);   // clave sintética del mismo origen; nunca se pide a la red
+let miniCacheP = null;
+const abrirMini = () => miniCacheP ??= ('caches' in window ? caches.open(MINI_CACHE).catch(()=>null) : Promise.resolve(null));
+function recordarMini(clave, blob){
+  const u=URL.createObjectURL(blob); miniMem.set(clave,u);
+  if(miniMem.size>MINI_MEM){ let n=miniMem.size-MINI_MEM+500; for(const [k,v] of miniMem){ if(n--<=0) break; URL.revokeObjectURL(v); miniMem.delete(k); } }
+  return u;
+}
+async function miniLocal(it, cache){
+  const c=claveMini(it); if(!c) return ''; if(miniMem.has(c)) return miniMem.get(c); if(!cache) return '';
+  try{ const r=await cache.match(reqMini(c)); return r ? recordarMini(c, await r.blob()) : ''; }catch{ return ''; }
+}
+// Cola de descargas: primero lo que se está viendo (alta), después la precarga (baja); MINI_PARALELO a la vez
+const colaMini = { alta:[], baja:[], activos:0 };
+function encolarMini(fn, baja=false){ (baja?colaMini.baja:colaMini.alta).push(fn); bombearMini(); }
+function bombearMini(){ while(colaMini.activos<MINI_PARALELO){ const fn=colaMini.alta.shift()||colaMini.baja.shift(); if(!fn) return; colaMini.activos++; Promise.resolve().then(fn).catch(()=>{}).finally(()=>{ colaMini.activos--; bombearMini(); }); } }
+const ponerImg = (im,u) => { if(im && im.isConnected && u){ im.src=u; im.removeAttribute('data-ruta'); } };
+// Baja una miniatura una sola vez aunque la pidan dos vistas a la vez; devuelve su blob: URL, o '' si no se pudo
+const miniVuelo = new Map();
+function traerMini(it, cache, baja=false){
+  const c=claveMini(it); if(miniMem.has(c)) return Promise.resolve(miniMem.get(c));
+  if(!miniVuelo.has(c)) miniVuelo.set(c, (async ()=>{
+    try{
+      const r=await fetch(it.turl, baja?{ priority:'low' }:undefined); if(!r.ok) throw new Error('HTTP '+r.status);
+      const blob=await r.blob();
+      if(cache) cache.put(reqMini(c), new Response(blob,{ headers:{ 'Content-Type': blob.type||'image/webp' } })).catch(()=>{});
+      return recordarMini(c, blob);
+    }catch{ return ''; } finally{ miniVuelo.delete(c); }
+  })());
+  return miniVuelo.get(c);
+}
+async function bajarMini(im, it, cache, baja=false){
+  if(im && !im.isConnected) return;                      // la vista cambió antes de que le tocara
+  if(!it.thumb){ ponerImg(im, it.turl); return; }        // sin miniatura todavía: su original firmado, directo
+  const u=await traerMini(it, cache, baja);
+  ponerImg(im, u||it.turl);                              // sin copia local: la URL firmada directa; si tampoco carga, el listener de error cae al original
+}
+// Pide las miniaturas de una galería (o de un lote de Carga) cuando se acerca a la pantalla: lo que ya está guardado sale de la copia local
+// y lo demás se firma en una sola llamada para esa galería. Colapsada solo necesita su portada.
+async function cargarMinis(sec){
+  const L=lotes.get(sec.dataset.lote); if(!L) return;
+  const imgs=[...sec.querySelectorAll(sec.classList.contains('col') ? '.cover img[data-ruta]' : '.gal img[data-ruta], .seq img[data-ruta]')];
+  if(!imgs.length) return;
+  const cache=await abrirMini(); const faltan=[];
+  await Promise.all(imgs.map(async im=>{ const it=L.items.get(Number(im.dataset.seq)); if(!it) return; const u=await miniLocal(it, cache); if(u) ponerImg(im,u); else faltan.push([im,it]); }));
+  if(!faltan.length || !sec.isConnected) return;
+  await firmarItems(faltan.map(x=>x[1]),'thumb');
+  for(const [im,it] of faltan) encolarMini(()=>bajarMini(im,it,cache));
+}
+// Observa las galerías de un contenedor; las que ya traen todas sus miniaturas en memoria no se observan
+function hidratarImgs(cont){
+  cont._miniObs?.disconnect();
+  const obs = cont._miniObs = new IntersectionObserver(es=>{ for(const e of es) if(e.isIntersecting){ obs.unobserve(e.target); cargarMinis(e.target); } }, { rootMargin:'700px 0px' });
+  cont.querySelectorAll('section[data-lote], div.lote[data-lote]').forEach(el=>{ if(el.querySelector('img[data-ruta]')) obs.observe(el); });
   if(vistaActual()==='galerias') completarDimensiones();
 }
 // Si una miniatura no carga (objeto ausente), cae al original firmado
@@ -249,7 +310,18 @@ document.addEventListener('error', async e=>{
   const sec=im.closest('[data-lote]'); const seq=Number(im.dataset.seq); if(!sec||!seq) return; const L=lotes.get(sec.dataset.lote); const it=L?.items.get(seq); if(!it||!it.thumb) return;
   await asegurarUrls([sec.dataset.lote]); if(it.url && im.src!==it.url) im.src=it.url;
 }, true);
-const srcThumb = it => it.turl ? `src="${esc(it.turl)}"` : `data-ruta="${esc(it.thumb||it.ruta)}"`;
+// Miniatura ya en memoria → src directo (volver a pintar no parpadea ni pide red); si no, queda marcada para cargarMinis
+const urlMini = it => it.thumb ? (miniMem.get(claveMini(it))||'') : vigente(it.ruta);
+const srcThumb = it => { const u=urlMini(it); return u ? `src="${esc(u)}"` : `data-ruta="${esc(it.thumb||it.ruta)}"`; };
+// Mantiene la copia local por debajo de MINI_MAX miniaturas (las más antiguas salen primero)
+async function podarMini(){
+  const cache=await abrirMini(); if(!cache) return;
+  try{ const ks=await cache.keys(); if(ks.length>MINI_MAX) for(const k of ks.slice(0, ks.length-MINI_MAX+500)) await cache.delete(k); }catch{}
+}
+async function olvidarMinis(){
+  for(const u of miniMem.values()) URL.revokeObjectURL(u); miniMem.clear(); colaMini.alta.length=0; colaMini.baja.length=0; miniCacheP=null;
+  try{ if('caches' in window) await caches.delete(MINI_CACHE); }catch{}
+}
 $('fCfg').addEventListener('submit', async e=>{
   e.preventDefault();
   cfg.base = $('baseUrl').value.trim().replace(/\/+$/,'');
@@ -430,15 +502,24 @@ function pasaFiltro(key, L, r, meta){
   return true;
 }
 const GAL_PAG = 30; let galPag = 1;
-// Precarga de galerías contiguas: firma las miniaturas de la página siguiente y las pide en segundo plano (≈30 KB cada una)
+// Precarga: cuando termina lo que se está viendo, baja con prioridad baja lo que falta del resto de la página y de la página siguiente,
+// en ese orden, saltándose lo que ya está en la copia local (≈30 KB cada una, tope 400 por vez)
 let precargaT=0;
 function precargar(keys){
-  if(!keys.length) return; clearTimeout(precargaT);
-  precargaT=setTimeout(async ()=>{
+  clearTimeout(precargaT); colaMini.baja.length=0; if(!keys.length) return;
+  const intento = async (n=0)=>{
     if(vistaActual()!=='galerias') return;
-    await asegurarUrls(keys,'thumb'); let n=0;
-    for(const k of keys){ const L=lotes.get(k); if(!L) continue; for(const it of L.items.values()){ if(it.oculta||!it.turl||n>=400) continue; const im=new Image(); im.decoding='async'; im.src=it.turl; n++; } }
-  }, 600);
+    if((colaMini.alta.length||colaMini.activos) && n<30){ precargaT=setTimeout(()=>intento(n+1),700); return; }
+    const cache=await abrirMini(); const cand=[];
+    for(const k of keys){ const L=lotes.get(k); if(!L) continue; const solo=colapsados.has(k)?portadaDe(k,L):0;
+      for(const [seq,it] of L.items){ if(it.oculta||!it.thumb||(solo&&seq!==solo)||miniMem.has(claveMini(it))) continue; cand.push(it); } }
+    const enCache=await Promise.all(cand.map(it=>cache?cache.match(reqMini(claveMini(it))).then(r=>!!r).catch(()=>false):false));
+    const faltan=cand.filter((_,i)=>!enCache[i]).slice(0,400);
+    if(!faltan.length || vistaActual()!=='galerias') return;
+    await firmarItems(faltan,'thumb');
+    for(const it of faltan) encolarMini(()=>bajarMini(null,it,cache,true), true);
+  };
+  precargaT=setTimeout(intento,600);
 }
 // Miniaturas pendientes (fotos cargadas antes de v0.27.0 o cuya miniatura falló): aviso y backfill en bucle
 let thumbsCorriendo=false;
@@ -462,7 +543,7 @@ function renderGalerias(reset=false){
   const rapidas=[...clasif.values()].filter(c=>c.nivel===2 && c.rapida && (c.alias||'').trim()).sort((a,b)=>a.alias.localeCompare(b.alias,'es',{sensitivity:'base'}));
   if(reset) galPag=1;
   pintaCascada(); pintaTagsFiltro();
-  let total=0, fav=0, visibles=0; const parts=[], siguientes=[];
+  let total=0, fav=0, visibles=0; const parts=[], siguientes=[], enPagina=[];
   const cmp = { 'carga-desc':(a,b)=>b[1].cargaEn-a[1].cargaEn, 'carga-asc':(a,b)=>a[1].cargaEn-b[1].cargaEn, 'lote-desc':(a,b)=>fechaLote(b[0])-fechaLote(a[0]), 'lote-asc':(a,b)=>fechaLote(a[0])-fechaLote(b[0]), 'nombre':(a,b)=>etiqueta(a[0]).localeCompare(etiqueta(b[0])) }[galOrden] || ((a,b)=>b[1].cargaEn-a[1].cargaEn);
   const ordenadas=[...lotes.entries()].sort(cmp); $('galOrden').value=galOrden;
   for(const [key,L] of ordenadas){
@@ -487,6 +568,7 @@ function renderGalerias(reset=false){
     if(!cards.length) continue;
     visibles++;
     if(visibles>galPag*GAL_PAG){ if(visibles<=(galPag+1)*GAL_PAG) siguientes.push(key); continue; }
+    enPagina.push(key);
     const tg=tagsDe(key).map(t=>`<span class="tag">${esc(t.nombre)}<button type="button" class="qdel" data-id="${t.id}" title="Quitar tag">✕</button></span>`).join('');
     const subAct=rutaClasif(meta.clasif_id)[1]?.id||'';
     const qc=rapidas.length?`<select class="qclas" data-lote="${esc(key)}" title="Clasificación rápida (alias de subcategoría)"><option value="">⚡ rápida</option>${rapidas.map(c=>`<option value="${c.id}"${c.id===subAct?' selected':''}>${esc(c.alias)}</option>`).join('')}</select>`:'';
@@ -501,7 +583,7 @@ function renderGalerias(reset=false){
   const faltanPag = visibles - Math.min(visibles, galPag*GAL_PAG);
   $('galBody').innerHTML = (parts.join('') || '<p class="note">Nada que mostrar con este filtro.</p>') + (faltanPag>0?`<div class="row" style="justify-content:center;margin:12px 0"><button id="btnGalMas" class="primary">Mostrar más (${faltanPag} galerías restantes)</button></div>`:'');
   $('btnGalMas')?.addEventListener('click',()=>{ galPag++; renderGalerias(); });
-  hidratarImgs($('galBody')).then(()=>precargar(siguientes));
+  hidratarImgs($('galBody')); precargar([...enPagina, ...siguientes]);
   document.querySelectorAll('#galVista button').forEach(b=>b.classList.toggle('on',b.dataset.v===galVista));
   $('btnColapsar').textContent = [...lotes.keys()].every(k=>colapsados.has(k)) && lotes.size ? 'Expandir todo' : 'Colapsar todo';
   $('galStats').textContent = `${visibles} de ${lotes.size} galerías · ${total} imágenes · ${fav} favoritas`;
@@ -598,16 +680,31 @@ $('galBody').addEventListener('click', async e=>{
 });
 
 // ---------- PASE (lightbox)
-let pase = { lista:[], i:0 };
+let pase = { lista:[], i:0, turno:0, listas:new Set() };   // listas = originales ya descargados en esta pestaña
 async function abrirPase(key, seq){
   const L=lotes.get(key); if(!L) return; await asegurarUrls([key]);
-  pase.lista=[...L.items].filter(([,it])=>!it.oculta).map(([s,it])=>({seq:s,url:it.url,nombre:nombre(L,s)}));
+  pase.lista=[...L.items].filter(([,it])=>!it.oculta).map(([s,it])=>({seq:s,url:it.url,mini:it.thumb?(miniMem.get(claveMini(it))||''):'',nombre:nombre(L,s)}));
   if(!pase.lista.length){ toast('Sin fotos visibles'); return; }
   pase.i=Math.max(0, pase.lista.findIndex(x=>x.seq===seq)); $('lbTitulo').textContent=etiqueta(key);
   $('lb').hidden=false; document.body.style.overflow='hidden'; pintaPase();
 }
-function pintaPase(){ const x=pase.lista[pase.i]; $('lbImg').src=x.url; $('lbNombre').textContent=x.nombre; $('lbPos').textContent=`${pase.i+1} / ${pase.lista.length} · #${x.seq}`; const n=pase.lista[(pase.i+1)%pase.lista.length]; if(n) new Image().src=n.url; }
-function cerrarPase(){ $('lb').hidden=true; document.body.style.overflow=''; }
+// Muestra la miniatura al instante y pone el original encima cuando termina de bajar (antes se quedaba la foto anterior hasta que llegaba la nueva)
+function pintaPase(){
+  const x=pase.lista[pase.i], im=$('lbImg'), turno=++pase.turno, total=pase.lista.length;
+  const pos=`${pase.i+1} / ${total} · #${x.seq}`;
+  $('lbNombre').textContent=x.nombre;
+  const precarga=u=>{ if(!u||pase.listas.has(u)) return; const p=new Image(); p.decoding='async'; p.onload=()=>pase.listas.add(u); p.src=u; };
+  if(pase.listas.has(x.url) || !x.mini){ im.src=x.url; $('lbPos').textContent=pos; }
+  else {
+    im.src=x.mini; $('lbPos').textContent=pos+' · cargando original…';
+    const o=new Image(); o.decoding='async';
+    o.onload=()=>{ pase.listas.add(x.url); if(pase.turno===turno){ im.src=x.url; $('lbPos').textContent=pos; } };
+    o.onerror=()=>{ if(pase.turno===turno) $('lbPos').textContent=pos+' · no se pudo cargar el original'; };
+    o.src=x.url;
+  }
+  if(total>1){ precarga(pase.lista[(pase.i+1)%total].url); if(total>2) precarga(pase.lista[(pase.i-1+total)%total].url); }
+}
+function cerrarPase(){ pase.turno++; $('lb').hidden=true; document.body.style.overflow=''; }
 $('lbPrev').addEventListener('click',()=>{ pase.i=(pase.i-1+pase.lista.length)%pase.lista.length; pintaPase(); });
 $('lbNext').addEventListener('click',()=>{ pase.i=(pase.i+1)%pase.lista.length; pintaPase(); });
 $('lbCerrar').addEventListener('click',cerrarPase);
@@ -761,7 +858,7 @@ function render(){
     for(let i=1;i<=MAX;i++){
       const c=document.createElement('div'); c.className='cell'; c.dataset.n=i;
       const it=L.items.get(i);
-      if(it){ c.classList.add('has'); if(it.origen==='traida') c.classList.add('traida'); const im=document.createElement('img'); im.loading='lazy'; im.decoding='async'; im.dataset.seq=i; if(it.turl) im.src=it.turl; else im.dataset.ruta=it.thumb||it.ruta; im.alt=nombre(L,i); c.appendChild(im); }
+      if(it){ c.classList.add('has'); if(it.origen==='traida') c.classList.add('traida'); const im=document.createElement('img'); im.loading='lazy'; im.decoding='async'; im.dataset.seq=i; const um=urlMini(it); if(um) im.src=um; else im.dataset.ruta=it.thumb||it.ruta; im.alt=nombre(L,i); c.appendChild(im); }
       else if(i<=hasta){ c.classList.add('miss'); c.textContent=i; }
       else { c.classList.add('out'); c.textContent=i; }
       c.title=nombre(L,i)+(it?` · ${it.origen}`:i<=hasta?' · falta':' · fuera de rango');

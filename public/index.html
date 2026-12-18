@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- ARKAPHOTO v0.28.0 -->
+<!-- ARKAPHOTO v0.29.0 -->
 <html lang="es">
 <head>
 <meta charset="utf-8">
@@ -193,6 +193,9 @@ select.qclas{width:auto;padding:3px 6px;font-size:12px;border-radius:12px;margin
 .gc .n{position:absolute;left:6px;bottom:6px;font-family:var(--mono);font-size:.7rem;background:var(--panel);padding:1px 6px;border-radius:4px;color:var(--fg)}
 .gc img{cursor:zoom-in}
 section.panel.col .gal{display:none}
+/* las galerías y lotes fuera de pantalla no se maquetan ni se pintan hasta acercarse */
+#galBody>section.panel{content-visibility:auto;contain-intrinsic-size:auto 520px}
+#histLotes>.lote,#lotes>.lote{content-visibility:auto;contain-intrinsic-size:auto 150px}
 section.panel.col .cover{display:block}
 .cover{display:none;position:relative;max-width:260px}
 .cover img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;cursor:pointer}

@@ -38,6 +38,8 @@ Usuarios de la app: se dan de alta en Supabase → Authentication → Users; el 
 | `/api/version` | abierta por diseño: devuelve solo versión y número de migración | sí (lee `arkaphoto_migraciones`) |
 | `/api/config` | abierta por diseño: URL del proyecto y llave pública (anon) | no |
 
+Copia local de miniaturas (desde v0.29.0): las miniaturas ya vistas se guardan en el navegador (Cache Storage `arkaphoto-mini-v1`) y se borran al Salir; en un equipo compartido hay que salir de la sesión. Los originales no se guardan.
+
 Sin CORS: solo responden al mismo origen. `ALLOWED_FETCH_HOSTS` limita de qué hosts descargan `traer`, `sondear` y `cola`; vacío = cualquiera (valor actual: NO CONSTA).
 
 ### 1.3 Excepciones anotadas del paquete S1–S8 (protocolo §13.2)
