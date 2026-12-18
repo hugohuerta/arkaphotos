@@ -87,7 +87,7 @@ Rotación [default]: anual, al salir una persona que lo conocía, y de inmediato
 | Secretos | Vercel (variables de entorno) | vault: NO CONSTA | no | definir el vault |
 | Configuración de plataformas | §1.1 | este documento | sí, a mano | completar los NO CONSTA |
 
-Tamaño de referencia: 2,570 fotos, 254 lotes, 6.2 GB (ESTADO, 2026-10-30).
+Tamaño de referencia: 37,591 fotos, ≈87.84 GB de originales (Admin › Miniaturas, 2026-12-17). Antes: 2,570 fotos, 254 lotes, 6.2 GB (ESTADO, 2026-10-30).
 
 ### 3.2 Procedimiento
 
@@ -103,7 +103,7 @@ Tamaño de referencia: 2,570 fotos, 254 lotes, 6.2 GB (ESTADO, 2026-10-30).
 | Migración con efecto no deseado | la `Reversa` de su cabecera (desde la 19); si no hay, copia previa o respaldo |
 | Datos reemplazados o borrados por error | copia previa `_pre_`; si no existe, respaldo (se pierde lo capturado después) |
 | Fotos borradas del bucket | copia externa; lo traído del origen se vuelve a pedir desde Carga de URL |
-| Pérdida del proyecto completo | proyecto nuevo → migraciones 01..18 en orden y completas → volcado → Storage → variables en Vercel → usuarios en Auth → configuración de §1.1 → Sistema en verde |
+| Pérdida del proyecto completo | proyecto nuevo → migraciones 01..19 en orden y completas → volcado → Storage → variables en Vercel → usuarios en Auth → configuración de §1.1 → Sistema en verde |
 
 ## 4. Registro de controles
 

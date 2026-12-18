@@ -22,7 +22,7 @@ api/cola.js              procesa la cola de descarga por tandas (analizar / proc
 api/mejorar.js           reemplaza una foto JPG por su PNG del origen cuando existe
 api/thumbs.js            genera miniaturas webp (tras una subida y por lista de ids desde Admin › Miniaturas)
 api/_auth.js _origen.js _dims.js _thumb.js _version.js   utilidades compartidas (no son endpoints)
-supabase/migrations/     NN_descripcion.sql, 01–18, se corren en orden
+supabase/migrations/     NN_descripcion.sql, 01–19, se corren en orden
 scripts/verificar.js     revisa versiones, migraciones, funciones, publicación y secretos
 scripts/sello.js         corre verificar.js y sella public/sistema.json (antes de cada commit)
 tests/origen.test.js     pruebas de utilidades puras (node --test)
@@ -34,7 +34,7 @@ vercel.json              cabeceras de seguridad (CSP, HSTS, no-referrer)
 
 ## 1. Supabase
 
-1. Crear proyecto. SQL Editor → ejecutar los archivos de `supabase/migrations/` del `01_inicial.sql` al `18_miniaturas.sql`, en orden y completos (la 03 cierra el bucket que la 01 crea público: no detenerse antes).
+1. Crear proyecto. SQL Editor → ejecutar los archivos de `supabase/migrations/` del `01_inicial.sql` al `19_bucket_webp.sql`, en orden y completos (la 03 cierra el bucket que la 01 crea público: no detenerse antes).
 2. **Authentication → Providers → Email**: dejar habilitado (la sesión se abre con un enlace mágico generado en servidor; el correo lo manda Resend, no Supabase).
 3. Copiar de **Project Settings → API**: Project URL, anon key, service_role key.
 

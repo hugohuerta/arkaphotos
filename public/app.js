@@ -1,7 +1,7 @@
-// ARKAPHOTO v0.30.1 — fix Sistema: la validación registro vs bucket y el nombre de cada foto usan su archivo real (lotes con .jpg y .png); /api/config sin caché
+// ARKAPHOTO v0.30.2 — fix miniaturas: el bucket acepta image/webp (mig 19); MIGRACION_ESPERADA = 19
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 
-const CFG = { VERSION: '0.30.1', MIGRACION_ESPERADA: 18, PROTOCOLO: '1.5', URL_TTL: 3600 };
+const CFG = { VERSION: '0.30.2', MIGRACION_ESPERADA: 19, PROTOCOLO: '1.5', URL_TTL: 3600 };
 // Funciones de api/ que Sistema verifica por su header x-app-version (scripts/verificar.js exige que estén todas; /api/version va aparte)
 const ENDPOINTS = ['/api/config','/api/auth/send','/api/auth/verify','/api/traer','/api/sondear','/api/cola','/api/mejorar','/api/thumbs'];
 // Controles de operación (protocolo §13–14): nombre visible y periodicidad en días
