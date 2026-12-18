@@ -1,6 +1,11 @@
+// ARKAPHOTO v0.28.0 — adopción del protocolo de entrega 1.5: Sistema muestra protocolo, sello del repo y controles; fechas DD/MM/AAAA
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 
-const CFG = { VERSION: '0.27.0', MIGRACION_ESPERADA: 18, URL_TTL: 3600 };
+const CFG = { VERSION: '0.28.0', MIGRACION_ESPERADA: 18, PROTOCOLO: '1.5', URL_TTL: 3600 };
+// Funciones de api/ que Sistema verifica por su header x-app-version (scripts/verificar.js exige que estén todas; /api/version va aparte)
+const ENDPOINTS = ['/api/config','/api/auth/send','/api/auth/verify','/api/traer','/api/sondear','/api/cola','/api/mejorar','/api/thumbs'];
+// Controles de operación (protocolo §13–14): nombre visible y periodicidad en días
+const CONTROLES = { seguridad:['seguridad',90], respaldo:['respaldo',30], restauracion:['restauración',180] };
 const $ = id => document.getElementById(id);
 const RX = /^(\d+)-([0-9a-fA-F]{32})-(\d{1,2})(?:\s*\((\d+)\))?\.(jpe?g|png)$/i;
 const MAX = 32, BUCKET = 'arkaphoto';
@@ -174,7 +179,17 @@ async function clasificarLotes(keys, clasif_id){
 }
 
 const fechaLote = key => { const t=Number(key.split('-')[0]); return t>1e11 ? new Date(t) : new Date(t*1000); };
-const fmtFecha = d => d.toLocaleDateString('es-MX',{ year:'numeric', month:'short', day:'2-digit' });
+// Fechas visibles y de captura en DD/MM/AAAA (con HH:MM); ISO solo en datos
+const p2 = n => String(n).padStart(2,'0');
+const fmtFecha = d => `${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`;
+const fmtFH = d => `${fmtFecha(d)} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+// 'DD/MM/AAAA' → 'AAAA-MM-DD'; '' si viene vacío; null si no es una fecha real
+function isoDeFecha(txt){
+  const t=String(txt||'').trim(); if(!t) return '';
+  const m=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if(!m) return null;
+  const d=new Date(+m[3], +m[2]-1, +m[1]);
+  return d.getFullYear()===+m[3] && d.getMonth()===+m[2]-1 && d.getDate()===+m[1] ? `${m[3]}-${p2(m[2])}-${p2(m[1])}` : null;
+}
 const dfil = { desde:'', hasta:'', sub:'', q:'' };
 // Etiqueta visible: LOTE <ts> (con -A/-B si el timestamp se repite); con nombre: NOMBRE <ts>-A
 function etiqueta(key){
@@ -369,11 +384,13 @@ function renderInicio(){
 $('dClas').addEventListener('click', e=>{ const a=e.target.closest('a.verGal'); if(!a) return;
   fil.tipo=a.dataset.tipo||''; fil.sub=a.dataset.sub||''; fil.det=''; galFiltro=a.dataset.filtro||'todos';
   $('fTipo').value=fil.tipo; document.querySelectorAll('#galFiltro button').forEach(x=>x.classList.toggle('on',x.dataset.f===galFiltro)); });
-$('dDesde').addEventListener('change',e=>{ dfil.desde=e.target.value; renderInicio(); });
-$('dHasta').addEventListener('change',e=>{ dfil.hasta=e.target.value; renderInicio(); });
+for(const [id,campo] of [['dDesde','desde'],['dHasta','hasta']]) $(id).addEventListener('change',e=>{
+  const iso=isoDeFecha(e.target.value); e.target.setAttribute('aria-invalid', iso===null?'true':'false');
+  if(iso===null){ e.target.style.borderColor='var(--miss)'; toast(`Fecha inválida: "${e.target.value}". Usa DD/MM/AAAA`); return; }
+  e.target.style.borderColor=''; dfil[campo]=iso; renderInicio(); });
 $('dSub').addEventListener('change',e=>{ dfil.sub=e.target.value; renderInicio(); });
 $('dBuscar').addEventListener('input',e=>{ dfil.q=e.target.value.trim().toLowerCase(); renderInicio(); });
-$('dLimpiar').addEventListener('click',()=>{ Object.assign(dfil,{desde:'',hasta:'',sub:'',q:''}); $('dDesde').value=''; $('dHasta').value=''; $('dBuscar').value=''; renderInicio(); });
+$('dLimpiar').addEventListener('click',()=>{ Object.assign(dfil,{desde:'',hasta:'',sub:'',q:''}); for(const id of ['dDesde','dHasta']){ $(id).value=''; $(id).style.borderColor=''; $(id).setAttribute('aria-invalid','false'); } $('dBuscar').value=''; renderInicio(); });
 
 // ---------- GALERÍAS
 $('galFiltro').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; galFiltro=b.dataset.f; document.querySelectorAll('#galFiltro button').forEach(x=>x.classList.toggle('on',x===b)); renderGalerias(true); });
@@ -1086,7 +1103,7 @@ document.querySelectorAll('.cols3 form').forEach(f=>f.addEventListener('submit',
 async function renderMigraciones(){
   const { data, error } = await sb.from('arkaphoto_migraciones').select('num,nombre,version,aplicada_en').order('num');
   $('migBody').innerHTML = error ? `<tr><td colspan="4" class="err">${esc(error.message)}</td></tr>` :
-    (data||[]).map(m=>`<tr><td>${m.num}</td><td class="k">${esc(m.nombre)}</td><td>${esc(m.version||'')}</td><td>${new Date(m.aplicada_en).toLocaleString('es-MX')}</td></tr>`).join('');
+    (data||[]).map(m=>`<tr><td>${m.num}</td><td class="k">${esc(m.nombre)}</td><td>${esc(m.version||'')}</td><td>${fmtFH(new Date(m.aplicada_en))}</td></tr>`).join('');
 }
 $('btnSistema').addEventListener('click', verificarSistema);
 async function verificarSistema(){
@@ -1098,7 +1115,7 @@ async function verificarSistema(){
     fila('/api/version', j.version===CFG.VERSION?'ok':'warn', `backend v${j.version} (header ${h||'—'}) · frontend v${CFG.VERSION}`);
     fila('migración', j.migracion_aplicada===CFG.MIGRACION_ESPERADA?'ok':j.migracion_aplicada>CFG.MIGRACION_ESPERADA?'warn':'bad', `aplicada ${j.migracion_aplicada ?? '?'} · esperada ${CFG.MIGRACION_ESPERADA}`);
   }catch(e){ fila('/api/version','bad','sin respuesta: '+e.message); }
-  for(const ep of ['/api/config','/api/auth/send','/api/auth/verify','/api/traer','/api/sondear','/api/cola']){
+  for(const ep of ENDPOINTS){
     try{ const r=await fetch(ep,{method:ep==='/api/config'?'GET':'POST',headers:{'Content-Type':'application/json'},body:ep==='/api/config'?undefined:'{}'}); const h=r.headers.get('x-app-version');
       fila(ep, h===CFG.VERSION?'ok':h?'warn':'bad', h?`v${h}`:'sin x-app-version'); }catch(e){ fila(ep,'bad','sin respuesta'); }
   }
@@ -1106,8 +1123,48 @@ async function verificarSistema(){
   const { count: sinDim } = await sb.from('arkaphoto_imagenes').select('id',{count:'exact',head:true}).is('ancho',null);
   fila('imágenes', 'ok', `${count} filas en arkaphoto_imagenes`);
   fila('dimensiones', sinDim?'warn':'ok', sinDim?`${sinDim} fotos sin medir (se miden al abrir Galerías)`:'todas medidas');
+  // Protocolo de entrega, sello del repositorio y controles de operación: se leen de sistema.json servido (protocolo 1.5 §7.7)
+  let sis=null, errSis='';
+  try{ const r=await fetch('sistema.json',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); sis=await r.json(); }catch(e){ errSis=e.message; }
+  if(!sis){
+    fila('protocolo','bad',`no se pudo leer sistema.json (${errSis}) · esperado ${CFG.PROTOCOLO}`);
+    fila('repositorio','bad','sin sello: no se pudo leer sistema.json');
+    for(const [nom,dias] of Object.values(CONTROLES)) fila(nom,'warn',`sin registrar · cada ${dias} días`);
+  } else {
+    fila('protocolo', sis.protocolo===CFG.PROTOCOLO?'ok':'warn', `sistema.json declara ${sis.protocolo||'—'} · esperado ${CFG.PROTOCOLO}`);
+    const s=sis.sello||{}, sv=s.versiones?.['index.html'];
+    if(!s.at) fila('repositorio','bad','sin sello');
+    else if(sv!==CFG.VERSION) fila('repositorio','warn',`sello de v${sv||'?'} · esperado v${CFG.VERSION} (faltó sello.js antes del commit)`);
+    else if(s.origen!=='sello.js') fila('repositorio','warn',`sello de v${sv} escrito por "${s.origen||'?'}" sin verificación (falta correr sello.js antes del commit)`);
+    else fila('repositorio','ok',`sello de v${sv} · ${fmtFH(new Date(s.at))}`);
+    for(const [k,[nom,dias]] of Object.entries(CONTROLES)){
+      const f=sis.controles?.[k];
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(f||'')){ fila(nom,'warn',`sin registrar · cada ${dias} días`); continue; }
+      const d=new Date(f+'T00:00:00'), hace=Math.floor((Date.now()-d.getTime())/86400000);
+      fila(nom, hace<=dias?'ok':'warn', `${hace<=dias?'vigente':'vencido'}: ${fmtFecha(d)} · hace ${hace} días · cada ${dias}`);
+    }
+  }
   $('sysBody').innerHTML=out.join('');
-  $('sysHora').textContent='verificado '+new Date().toLocaleTimeString('es-MX');
+  $('sysHora').textContent='verificado '+fmtFH(new Date());
+  renderRepo(sis, errSis);
+}
+// Bloque "Proyecto y repositorio": qué protocolo sigue el proyecto y cuál fue la última actualización verificada del repo
+function renderRepo(sis, err){
+  const r=(n,txt)=>`<div class="r"><span class="n">${esc(n)}</span><span>${esc(txt)}</span></div>`;
+  if(!sis){ $('repoBody').innerHTML=r('sistema.json',`no se pudo leer (${err||'sin detalle'})`); return; }
+  const s=sis.sello||{}, fh=x=>{ const d=new Date(x); return x && !isNaN(d) ? fmtFH(d) : '—'; };
+  const vers=Object.entries(s.versiones||{}).map(([f,v])=>`${f} v${v??'?'}`);
+  if(s.api) vers.push(`api v${s.api}`);
+  if(s.migracion!=null) vers.push(`migración ${s.migracion}`);
+  for(const [f,v] of Object.entries(s.edge||{})) vers.push(`${f} v${v}`);
+  $('repoBody').innerHTML=[
+    r('protocolo', `${sis.protocolo||'—'} · estándar ${sis.estandar||'—'}`),
+    r('modelo', sis.modelo||'—'),
+    r('última actualización', s.at ? `${fh(s.at)} · selló ${s.origen||'?'} · rama ${s.rama||'—'} · ${s.archivos??'?'} archivos` : 'sin sello'),
+    r('commit base', s.commit_base ? `${s.commit_base} · ${fh(s.commit_base_fecha)}` : '—'),
+    r('versiones selladas', vers.join(' · ')||'—'),
+    r('verificar.js', s.verificar||'—'),
+  ].join('');
 }
 $('btnValidar').addEventListener('click', async ()=>{
   $('valResumen').textContent='Comparando…'; const ul=$('valList'); ul.replaceChildren();

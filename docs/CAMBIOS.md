@@ -1,5 +1,6 @@
 # CAMBIOS · ARKAPHOTO
 
+- v0.28.0 — 2026-12-17 — adopción del protocolo de entrega 1.5: `public/sistema.json`, `scripts/verificar.js` y `scripts/sello.js`; Sistema muestra protocolo, sello del repo, controles y el bloque Proyecto y repositorio, y verifica también `/api/mejorar` y `/api/thumbs`; fechas en DD/MM/AAAA (filtros Desde/Hasta de Inicio); comentario de versión en la línea 2; `.vercelignore`; migraciones en `supabase/migrations/`; `docs/OPERACION.md`, `CONCEPTO.md` y `OBJETIVOS_ARKAPHOTO.md`; `tests/origen.test.js` (sin migración)
 - v0.27.0 — 2026-11-02 — miniaturas webp 480 px (mig 18, `api/_thumb.js` con sharp) generadas al traer/subir/mejorar y backfill desde Galerías (`/api/thumbs`); rejillas y portadas usan la miniatura, el original solo en pase/guardar/abrir/ZIP; precarga de la página siguiente; lectura de tablas en 5 páginas paralelas; fallback al original si una miniatura falla
 - v0.26.0 — 2026-10-31 — alias y casilla "rápida" en subcategorías (mig 17); en Galerías cada lote tiene selector ⚡ con los alias marcados para clasificarlo en un clic
 - v0.25.0 — 2026-10-31 — niveles renombrados Categoría › Subcategoría › Grupo (solo textos; la tabla no cambia); orden de las listas por nivel, alfabético o más uso (lotes bajo cada elemento), guardado en config (mig 16); el árbol de Admin muestra el uso

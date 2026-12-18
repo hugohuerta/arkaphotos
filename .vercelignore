@@ -1,0 +1,10 @@
+# Lo que no es la app no se publica ni viaja al despliegue (protocolo 1.5 §13.1).
+# Vercel sirve solo public/ y ejecuta api/; package.json y vercel.json se quedan.
+# No se excluye *.ts a propósito: aquí no hay Edge y una función .ts futura en api/ quedaría fuera sin aviso.
+/docs
+/supabase
+/scripts
+/tests
+/emails
+*.md
+*.sql

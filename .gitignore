@@ -3,3 +3,15 @@ node_modules/
 .env
 .env.*
 *.log
+# Llaves, respaldos y volcados: nunca al repo (protocolo 1.5 §13.1 y §14.2)
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.backup
+*.bak
+*.sql.gz
+*.tar.gz
+respaldos/
+backups/

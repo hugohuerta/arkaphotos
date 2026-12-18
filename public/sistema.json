@@ -1,0 +1,26 @@
+{
+  "app": "ARKAPHOTO",
+  "protocolo": "1.5",
+  "estandar": "2.1",
+  "modelo": "single-file · 1 página (index.html + app.js) · funciones Vercel en api/",
+  "controles": {
+    "seguridad": null,
+    "respaldo": null,
+    "restauracion": null
+  },
+  "sello": {
+    "at": "2026-12-18T03:31:16.416Z",
+    "origen": "sello.js",
+    "rama": "main",
+    "commit_base": "5210b87",
+    "commit_base_fecha": "2026-11-02T08:42:15-06:00",
+    "archivos": 34,
+    "versiones": {
+      "index.html": "0.28.0"
+    },
+    "api": "0.28.0",
+    "migracion": 18,
+    "edge": {},
+    "verificar": "44 OK · 2 avisos · 0 errores"
+  }
+}

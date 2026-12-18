@@ -1,5 +1,5 @@
-<!-- ARKAPHOTO v0.27.0 -->
 <!doctype html>
+<!-- ARKAPHOTO v0.28.0 -->
 <html lang="es">
 <head>
 <meta charset="utf-8">
@@ -106,6 +106,7 @@ ul.lst li a{color:var(--accent);word-break:break-all}
 .link:disabled{opacity:.5;text-decoration:none}
 .login .err{min-height:1.2em;color:#f08a72}
 .ver{font-family:var(--mono);font-size:.7rem;color:var(--lmuted);text-align:center;margin-top:14px}
+.pill.ver{font-family:inherit;font-size:.74rem;color:var(--warn);margin-top:0}
 /* shell con menú */
 .topbar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between;padding-bottom:14px;border-bottom:1px solid var(--line)}
 .brandbar{font-weight:700;font-size:1.1rem;letter-spacing:-.01em}
@@ -134,6 +135,7 @@ textarea{font:inherit;font-family:var(--mono);font-size:.82rem;width:100%;min-he
 .sys .r .n{min-width:14ch;color:var(--muted)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--line);vertical-align:middle;margin-right:6px}
 .dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--miss)}
+#repoBody .r .n{min-width:21ch}
 .seg{display:flex;gap:4px}
 .seg button{padding:6px 10px;font-size:.82rem}
 .seg button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -293,7 +295,7 @@ td.cl{white-space:nowrap}
       <a href="#urls" data-v="urls">Carga de URL</a>
       <a href="#admin" data-v="admin">Admin</a>
     </nav>
-    <div class="row"><span class="who" id="who"></span><span class="pill warn" id="verChip"></span><button class="quiet" id="btnAncho" title="Alternar ancho completo">⟷ Ancho</button><button class="quiet" id="btnSalir">Salir</button></div>
+    <div class="row"><span class="who" id="who"></span><span class="ver pill warn" id="verChip"></span><button class="quiet" id="btnAncho" title="Alternar ancho completo">⟷ Ancho</button><button class="quiet" id="btnSalir">Salir</button></div>
   </header>
   <p id="avisoDatos" class="note" hidden style="margin:12px 0;padding:10px 14px;border:1px solid var(--miss,#c33);border-radius:8px;color:var(--fg)"></p>
 
@@ -312,8 +314,8 @@ td.cl{white-space:nowrap}
     <div class="panel">
       <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Últimos lotes</h2><span class="note" id="dLotesN"></span></div>
       <div class="fila" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px">
-        <label class="f">Desde<input type="date" id="dDesde" style="width:auto"></label>
-        <label class="f">Hasta<input type="date" id="dHasta" style="width:auto"></label>
+        <label class="f">Desde<input type="text" id="dDesde" inputmode="numeric" maxlength="10" placeholder="DD/MM/AAAA" autocomplete="off" style="width:13ch"></label>
+        <label class="f">Hasta<input type="text" id="dHasta" inputmode="numeric" maxlength="10" placeholder="DD/MM/AAAA" autocomplete="off" style="width:13ch"></label>
         <label class="f">Subcategoría<select id="dSub" style="width:auto;min-width:160px"><option value="">Todos</option></select></label>
         <label class="f" style="flex:1 1 200px">Buscar<input type="search" id="dBuscar" placeholder="nombre, clave, clasificación, tag, notas"></label>
         <button class="quiet" id="dLimpiar">Limpiar</button>
@@ -551,6 +553,10 @@ td.cl{white-space:nowrap}
     <div class="panel">
       <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Sistema</h2><div class="row"><span class="note" id="sysHora"></span><button id="btnSistema">Verificar de nuevo</button></div></div>
       <div class="sys" id="sysBody"><div class="r"><span class="n">Sin verificar</span></div></div>
+    </div>
+    <div class="panel" style="margin-top:18px">
+      <h2>Proyecto y repositorio</h2>
+      <div class="sys" id="repoBody"><div class="r"><span class="n">Sin verificar</span></div></div>
     </div>
     <div class="panel" style="margin-top:18px">
       <h2>Migraciones</h2>
