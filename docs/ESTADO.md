@@ -1,6 +1,6 @@
 # ESTADO · ARKAPHOTO
 
-Sesión: ARKAPHOTO — adopción protocolo 1.5 (antes: ARKAPHOTO — organizador de lotes) · Versión: v0.29.0 · Última migración: 18 (`supabase/migrations/18_miniaturas.sql`) · Protocolo de entrega: 1.5 · Actualizado: 2026-12-17
+Sesión: ARKAPHOTO — adopción protocolo 1.5 (antes: ARKAPHOTO — organizador de lotes) · Versión: v0.30.0 · Última migración: 18 (`supabase/migrations/18_miniaturas.sql`) · Protocolo de entrega: 1.5 · Actualizado: 2026-12-17
 
 ## 1. Qué es
 Organizador personal de imágenes de un generador. Sube lotes `<ts>-<hash>-<seq>.<ext>` (seq 1–32), detecta posiciones faltantes, las trae de una ruta pública (AWS) y guarda todo en Supabase Storage. Un solo usuario.
@@ -11,8 +11,10 @@ Detalle, accesos y lo que no consta: `docs/OPERACION.md` §1.
 - Supabase: proyecto `ohimflhrnnzlqzqcynpo`; Auth (correo), Postgres (9 tablas `arkaphoto_*`), Storage (bucket privado `arkaphoto`). Sin cron ni Edge Functions.
 - Resend: correo del código de acceso.
 - Variables de entorno: por nombre en `docs/OPERACION.md` §2.
+- Tamaño (Sistema, 2026-12-17 21:54): 37,591 filas en `arkaphoto_imagenes`; 365 fotos sin medir.
 
 ## 1.4 Decisiones
+- 2026-12-17 · Miniaturas pendientes (v0.30.0): se generan desde Admin › Miniaturas. El navegador arma la lista (fotos sin `thumb_ruta`, más recientes primero), la manda en tandas de 60 ids a `/api/thumbs` con 1–3 llamadas a la vez (default 2) y pinta el avance; las que fallan se listan con su motivo y no detienen a las demás. El aviso de Galerías solo enlaza. El modo `backfill` de la función se conserva sin uso.
 - 2026-12-17 · Miniaturas (v0.29.0): copia local en el navegador (Cache Storage `arkaphoto-mini-v1`, clave = ruta de la miniatura + tamaño del original, tope 6,000, se borra al Salir). Motivo: la URL firmada cambia cada hora, así que el caché HTTP nunca acertaba y cada visita volvía a bajar todo. El bucket sigue privado y las URLs firmadas siguen durando 1 h; lo nuevo es que las miniaturas ya vistas quedan en ese navegador hasta Salir. Las miniaturas se piden y se firman por galería al acercarse a la pantalla, no por página completa.
 - 2026-12-17 · Adopción del protocolo de entrega 1.5 (v0.28.0). Adaptaciones declaradas en `CLAUDE.md` §11: la página sigue en `public/` (salida de Vercel) y por eso `sistema.json` vive en `public/sistema.json`; funciones Vercel en lugar de Edge (`x-app-version` en lugar de `x-fn-name`/`x-fn-version`); migraciones movidas a `supabase/migrations/`.
 - 2026-12-17 · Git: el chat ya no hace push ni a petición (protocolo §2.3); escribe archivos y entrega el bloque. Sustituye la regla del 2026-10-29.
@@ -51,9 +53,9 @@ Detalle, accesos y lo que no consta: `docs/OPERACION.md` §1.
 ## 2. Estado por pieza
 | Pieza | Versión | Estado |
 |---|---|---|
-| `public/index.html` + `public/app.js` | v0.29.0 | consulta más ligera (copia local de miniaturas, carga por galería visible, pase con miniatura inmediata). v0.28.0 (adopción 1.5) en el repo: commit y sello hechos el 2026-12-17 21:31 |
-| `api/*` | v0.29.0 | versión única en `api/_version.js`; sin cambio funcional desde v0.27.0 |
-| `api/auth/*` | v0.29.0 | sin cambio funcional desde v0.3.2; login real confirmado por Hugo (2026-10-29 22:43) |
+| `public/index.html` + `public/app.js` | v0.30.0 | Admin › Miniaturas con progreso. v0.29.0 desplegada: Sistema del 2026-12-17 21:54 con `index.html`, backend, migración 18, protocolo y sello (21:45, `sello.js`) en verde; `/api/config` en ámbar (ver §3.4) y los tres controles en ámbar |
+| `api/*` | v0.30.0 | versión única en `api/_version.js`; `/api/thumbs` acepta `{ids}` |
+| `api/auth/*` | v0.30.0 | sin cambio funcional desde v0.3.2; login real confirmado por Hugo (2026-10-29 22:43) |
 | `scripts/verificar.js`, `scripts/sello.js`, `public/sistema.json` | — | nuevos en v0.28.0; sellado por `sello.js` con 44 OK · 2 avisos · 0 errores |
 | mig 01, 02 | — | aplicadas (2910.1, verificado por el chat vía MCP) |
 | mig 03 | — | aplicada por el chat vía MCP (2910.3) |
@@ -77,11 +79,12 @@ Detalle, accesos y lo que no consta: `docs/OPERACION.md` §1.
 Ninguna.
 
 ## 3.4 Incidentes y hallazgos
+- 2026-12-17 · **Abierto** · Sistema muestra `/api/config` en ámbar con v0.27.0 mientras las demás funciones dicen v0.29.0. Lectura más probable (inferencia, por confirmar con 1712.3): la fila lee el header de una respuesta en caché; es la única función GET que se puede guardar (`public, max-age=300`) y su cuerpo no cambia entre versiones. No es una función sin desplegar. Corrección: hotfix v0.30.1, Sistema la pide con `cache: 'no-store'`.
 - 2026-12-17 · **Abierto** · `supabase/migrations/01_inicial.sql` crea el bucket público y una policy de lectura para `public`; la 03 lo cierra. Correr la 01 sola reabre el bucket hasta correr la 03. Producción no está expuesta con la 03 aplicada (2910.3). Detalle en `docs/OPERACION.md` §1.3. Corrección: siguiente paso 2.
 - 2026-12-17 · **Por confirmar** · prueba ¿publicado? de la adopción: `/CLAUDE.md` y `/docs/ESTADO.md` deben dar 404 en producción.
 
 ## 3.5 Asumidos
-- [asumido] 2026-12-17 · v0.28.0 se dio por buena sin su evidencia crítica 1712.1 (¿publicado?: `/CLAUDE.md` y `/docs/ESTADO.md` → 404) ni el texto de Sistema; Hugo pidió seguir con v0.29.0. Va primero en el siguiente punto de control.
+- [asumido] 2026-12-17 · v0.28.0 se dio por buena sin su evidencia crítica 1712.1 (¿publicado?: `/CLAUDE.md` y `/docs/ESTADO.md` → 404); Hugo pidió seguir con v0.29.0 y v0.30.0. Va primero en el siguiente punto de control. (El texto de Sistema ya se recibió el 2026-12-17 21:54.)
 - [asumido] 2026-12-17 · Supabase Storage responde con CORS a `fetch` de una URL firmada (ya lo usan ZIP y Guardar foto). Si no fuera así, las miniaturas siguen cargando por la URL firmada directa, sin copia local.
 - [asumido] 2026-12-17 · "Estándar elothe.dev v2.1" no estuvo a la vista en la adopción: `sistema.json` lo declara, pero `verificar.js` solo cubre las reglas que nombra el protocolo 1.5 y la estructura fija de este ESTADO no se contrastó.
 - [asumido] 2026-12-17 · Vercel tiene Output Directory = `public` (lo indica el README); lo confirma la prueba ¿publicado?.
@@ -91,8 +94,9 @@ Ninguna.
 - [asumido] 2026-10-29 · la ruta pública de AWS sirve los archivos sin firma (si no, TRAER devuelve 403 en todo).
 
 ## 3.6 Siguientes pasos
-1. Punto de control: 1712.1 ¿publicado? (crítica, de v0.28.0); Sistema en verde con v0.29.0 salvo controles en ámbar; 1712.2 segunda visita a Galerías sin descargas de miniaturas.
-1b. v0.30.0 · borrar fotos (papelera con `eliminado_en`, mig 19): tres decisiones planteadas a Hugo el 2026-12-17 (tipo de borrado, dónde vive, alcance).
+1. Punto de control: 1712.1 ¿publicado? (crítica, de v0.28.0); 1712.2 segunda visita a Galerías sin descargas de miniaturas; 1712.4 Admin › Miniaturas avanza y termina; Sistema con v0.30.0.
+1a. Hotfix v0.30.1 · Sistema pide `/api/config` con `cache: 'no-store'` (hallazgo de §3.4); antes, 1712.3 para confirmar la causa.
+1b. v0.31.0 · borrar fotos (papelera con `eliminado_en`, mig 19): tres decisiones planteadas a Hugo el 2026-12-17 (tipo de borrado, dónde vive, alcance), sin respuesta todavía.
 2. Hotfix: `01_inicial.sql` deja de crear el bucket público y la policy de lectura para `public` (hallazgo de §3.4).
 3. Primera revisión de seguridad (protocolo §13.2): Advisors, paquete S1–S8, accesos y MFA; fijar versiones exactas en `package.json`. Fecha en `sistema.json` → `controles.seguridad`.
 4. Decidir RPO/RTO y primer respaldo externo: volcado de la base y copia del bucket a un segundo destino (rclone → R2/B2/NAS Synology), programado. Con ~23k fotos de photoai en camino, decidir antes si el destino principal sigue en Supabase Storage o pasa a R2 (egress).

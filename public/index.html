@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- ARKAPHOTO v0.29.0 -->
+<!-- ARKAPHOTO v0.30.0 -->
 <html lang="es">
 <head>
 <meta charset="utf-8">
@@ -354,7 +354,7 @@ td.cl{white-space:nowrap}
         <div class="fila"><div class="tags" id="fTags"></div><span class="note" id="galStats" style="margin-left:auto"></span></div>
       </div>
     </div>
-    <div class="row" id="galThumbs" hidden style="margin-bottom:12px;padding:10px 14px;border:1px solid var(--line);border-radius:8px;justify-content:space-between"><span class="note" id="galThumbsTxt"></span><button class="primary" id="btnThumbs">Generar miniaturas</button></div>
+    <div class="row" id="galThumbs" hidden style="margin-bottom:12px;padding:10px 14px;border:1px solid var(--line);border-radius:8px;justify-content:space-between"><span class="note" id="galThumbsTxt"></span><button class="primary" id="btnThumbs">Ir a Admin › Miniaturas</button></div>
     <div id="galBody"></div>
   </section>
 
@@ -496,6 +496,7 @@ td.cl{white-space:nowrap}
     <div class="seg" id="adminTabs" style="margin-bottom:16px">
       <button data-t="url" class="on">Configuración de URL</button>
       <button data-t="clasif">Clasificación de galerías</button>
+      <button data-t="minis">Miniaturas</button>
       <button data-t="sistema">Sistema</button>
     </div>
   <div data-tab="url" hidden>
@@ -549,6 +550,29 @@ td.cl{white-space:nowrap}
         <div class="col"><h3>1 · Categoría</h3><ul id="cl1"></ul><form data-nivel="1"><input type="text" placeholder="Nueva categoría" maxlength="60"><button type="submit">+</button></form></div>
         <div class="col"><h3>2 · Subcategoría</h3><ul id="cl2"></ul><form data-nivel="2" hidden><input type="text" placeholder="Nueva subcategoría" maxlength="60"><button type="submit">+</button></form><p class="note" id="cl2note">Selecciona una categoría</p></div>
         <div class="col"><h3>3 · Grupo</h3><ul id="cl3"></ul><form data-nivel="3" hidden><input type="text" placeholder="Nuevo grupo" maxlength="60"><button type="submit">+</button></form><p class="note" id="cl3note">Selecciona una subcategoría</p></div>
+      </div>
+    </div>
+  </div>
+  <div data-tab="minis" hidden>
+    <div class="panel">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">Miniaturas</h2><span class="pill warn" id="mnEstado">Detenido</span></div>
+      <div class="tiles" style="margin-bottom:14px">
+        <div class="tile"><b id="mnFotos">—</b><span>fotos</span></div>
+        <div class="tile"><b id="mnCon">—</b><span>con miniatura</span></div>
+        <div class="tile"><b id="mnPend">—</b><span>pendientes</span><small id="mnPendSub"></small></div>
+        <div class="tile"><b id="mnFall">0</b><span>fallaron</span><small>en esta sesión</small></div>
+      </div>
+      <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
+        <label class="f">Llamadas a la vez<select id="mnParalelas" style="width:auto"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label>
+        <button class="primary" id="btnMinis">Generar miniaturas</button>
+        <button class="quiet" id="btnMinisReint" hidden>Reintentar las que fallaron</button>
+      </div>
+      <div id="mnProg" hidden style="display:grid;gap:6px;margin-bottom:10px"><span class="prog" id="mnBarra" style="display:flex;width:100%"></span><span class="note" id="mnRitmo"></span></div>
+      <p class="pill miss" id="mnError" hidden style="display:block;border-radius:8px;padding:8px 12px;font-weight:500"></p>
+      <p class="note">Cada foto pendiente se lee del bucket, se reduce a un webp de 480 px y se guarda junto al original. Corre mientras esta pestaña esté abierta (puedes cambiar de sección dentro de la app); si la cierras o recargas se detiene; al volver, Generar miniaturas sigue con lo que falte.</p>
+      <div id="mnFallasBox" hidden style="margin-top:16px">
+        <p class="note" id="mnFallasN" style="margin-bottom:8px"></p>
+        <ul class="lst" id="mnFallas"></ul>
       </div>
     </div>
   </div>

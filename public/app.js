@@ -1,7 +1,7 @@
-// ARKAPHOTO v0.29.0 — consulta más ligera: miniaturas en caché local, carga y firma por galería visible, pase con miniatura inmediata
+// ARKAPHOTO v0.30.0 — Admin › Miniaturas: generar las pendientes con progreso, ritmo, pausa y lista de las que fallan
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 
-const CFG = { VERSION: '0.29.0', MIGRACION_ESPERADA: 18, PROTOCOLO: '1.5', URL_TTL: 3600 };
+const CFG = { VERSION: '0.30.0', MIGRACION_ESPERADA: 18, PROTOCOLO: '1.5', URL_TTL: 3600 };
 // Funciones de api/ que Sistema verifica por su header x-app-version (scripts/verificar.js exige que estén todas; /api/version va aparte)
 const ENDPOINTS = ['/api/config','/api/auth/send','/api/auth/verify','/api/traer','/api/sondear','/api/cola','/api/mejorar','/api/thumbs'];
 // Controles de operación (protocolo §13–14): nombre visible y periodicidad en días
@@ -521,24 +521,80 @@ function precargar(keys){
   };
   precargaT=setTimeout(intento,600);
 }
-// Miniaturas pendientes (fotos cargadas antes de v0.27.0 o cuya miniatura falló): aviso y backfill en bucle
-let thumbsCorriendo=false;
-async function revisarThumbs(){
-  const r=await post('/api/thumbs',{ pendientes:true },true); if(!r.ok) return;
-  const n=r.j.pendientes||0; $('galThumbs').hidden=!n; if(n) $('galThumbsTxt').textContent=`${n.toLocaleString('es-MX')} fotos sin miniatura: la galería carga sus originales (lento y pesado).`;
+// ---------- MINIATURAS PENDIENTES (fotos anteriores a v0.27.0 o cuya miniatura falló): se generan desde Admin › Miniaturas
+// El navegador ya tiene la lista (fotos sin thumb), la reparte en tandas de MINIS_TANDA ids y llama /api/thumbs con MINIS.paralelas llamadas a la vez.
+// Sigue corriendo aunque se cambie de sección; se detiene si se cierra o recarga la pestaña.
+const MINIS_TANDA = 60;
+const MINIS = { estado:'detenido', cola:[], total:0, vistas:0, hechas:0, bytes:0, fallas:new Map(), t0:0, base:0, corrida:0, paralelas:2, error:'' };   // fallas: id -> {lote,seq,error}; vistas = resueltas (hechas + fallidas) de esta corrida
+function sinMiniatura(){ const out=[]; for(const [key,L] of lotes) for(const [seq,it] of L.items) if(!it.thumb) out.push({ id:it.id, key, seq, it }); return out; }
+const porId = new Map();   // id -> item, solo mientras corre
+// Aviso en Galerías: cuenta en memoria (ya no pregunta al servidor) y manda a Admin
+function revisarThumbs(){
+  const n=sinMiniatura().length; $('galThumbs').hidden=!n;
+  if(n) $('galThumbsTxt').textContent=`${n.toLocaleString('es-MX')} fotos sin miniatura: la galería carga sus originales (lento y pesado).${MINIS.estado==='generando'?' Se están generando…':''}`;
 }
-$('btnThumbs').addEventListener('click', async ()=>{
-  if(thumbsCorriendo){ thumbsCorriendo=false; $('btnThumbs').textContent='Generar miniaturas'; return; }
-  thumbsCorriendo=true; $('btnThumbs').textContent='Pausar'; let hechas=0;
-  while(thumbsCorriendo){
-    const r=await post('/api/thumbs',{ backfill:true, n:90 },true);
-    if(!r.ok){ toast('Miniaturas: '+(r.j.error||r.status)); break; }
-    hechas+=r.j.hechas; $('galThumbsTxt').textContent=`Generando miniaturas… ${hechas.toLocaleString('es-MX')} hechas · ${(r.j.restantes||0).toLocaleString('es-MX')} restantes${r.j.errores?.length?` · ${r.j.errores.length} errores en esta tanda`:''}`;
-    if(!r.j.restantes || (!r.j.hechas && r.j.errores?.length)) break;
+$('btnThumbs').addEventListener('click', ()=>{ adminTab='minis'; try{ localStorage.setItem('arkaphoto-admin-tab','minis'); }catch{} if(vistaActual()==='admin') mostrarTab('minis'); else location.hash='#admin'; });
+const duracion = s => { s=Math.max(0,Math.round(s)); const h=Math.floor(s/3600), m=Math.floor(s%3600/60); return h?`${h} h ${p2(m)} min`:m?`${m} min`:`${s} s`; };
+function pintaMinis(){
+  if(!$('mnEstado')) return;
+  const pend=sinMiniatura(); let fotos=0; for(const L of lotes.values()) fotos+=L.items.size;
+  const corriendo=MINIS.estado==='generando', fall=MINIS.fallas.size;
+  $('mnFotos').textContent=fotos.toLocaleString('es-MX'); $('mnCon').textContent=(fotos-pend.length).toLocaleString('es-MX');
+  $('mnPend').textContent=pend.length.toLocaleString('es-MX'); $('mnFall').textContent=fall.toLocaleString('es-MX');
+  $('mnPendSub').textContent=pend.length?`≈ ${fmt(pend.reduce((a,x)=>a+(x.it.bytes||0),0))} de originales por leer`:'todas tienen miniatura';
+  const txt={ detenido:'Detenido', generando:'Generando…', pausado:'En pausa', terminado:'Terminado', error:'Detenido por error' }[MINIS.estado];
+  const e=$('mnEstado'); e.textContent=txt; e.className='pill '+({ generando:'ok', terminado:'ok', error:'miss' }[MINIS.estado]||'warn');
+  const vistas=MINIS.vistas, pct=MINIS.total?Math.min(100,Math.floor(100*vistas/MINIS.total)):0;
+  $('mnProg').hidden=!MINIS.total;
+  if(MINIS.total){
+    $('mnBarra').className='prog'+(pct>=100?' full':''); $('mnBarra').innerHTML=`<i style="width:${pct}%"></i><b>${vistas.toLocaleString('es-MX')} de ${MINIS.total.toLocaleString('es-MX')}<small>${pct}%</small></b>`;
+    const seg=(Date.now()-MINIS.t0)/1000, ritmo=seg>5?(vistas-MINIS.base)/seg:0, faltan=MINIS.total-vistas;
+    $('mnRitmo').textContent=`${MINIS.hechas.toLocaleString('es-MX')} generadas${fall?` · ${fall.toLocaleString('es-MX')} fallaron`:''}`+(corriendo&&ritmo?` · ≈ ${Math.round(ritmo*60).toLocaleString('es-MX')} por minuto · faltan ≈ ${duracion(faltan/ritmo)}`:'')+(MINIS.bytes?` · ${fmt(MINIS.bytes)} de originales leídos`:'');
   }
-  thumbsCorriendo=false; $('btnThumbs').textContent='Generar miniaturas';
-  await cargarImagenes(); renderGalerias(); await revisarThumbs(); toast(`Miniaturas: ${hechas} generadas`);
-});
+  $('mnError').hidden=!MINIS.error; $('mnError').textContent=MINIS.error;
+  $('btnMinis').textContent=corriendo?'Pausar':MINIS.estado==='pausado'?'Reanudar':'Generar miniaturas';
+  $('btnMinis').disabled=!corriendo && MINIS.estado!=='pausado' && !pend.some(x=>!MINIS.fallas.has(x.id));
+  $('btnMinisReint').hidden=!fall || corriendo; $('mnParalelas').value=String(MINIS.paralelas); $('mnParalelas').disabled=corriendo;
+  $('mnFallasBox').hidden=!fall;
+  if(fall){ const fs=[...MINIS.fallas.values()]; $('mnFallasN').textContent=`${fall.toLocaleString('es-MX')} foto(s) no se pudieron procesar${fall>200?' (se muestran las primeras 200)':''}`;
+    $('mnFallas').innerHTML=fs.slice(0,200).map(f=>`<li><span class="n">!</span><span>${esc(f.lote?`${f.lote}-${f.seq}`:'id '+f.id)}</span><span class="note">${esc(f.error)}</span></li>`).join(''); }
+}
+async function trabajarMinis(){
+  let seguidos=0; const corrida=MINIS.corrida;   // si se pausa y se reanuda, los trabajadores de la corrida anterior terminan su llamada y salen
+  while(MINIS.estado==='generando' && MINIS.corrida===corrida && MINIS.cola.length){
+    const ids=MINIS.cola.splice(0,MINIS_TANDA);
+    let r; try{ r=await post('/api/thumbs',{ ids },true); }catch(e){ r={ ok:false, status:0, j:{ error:'sin conexión: '+e.message } }; }
+    if(!r.ok){
+      MINIS.cola.unshift(...ids);
+      if(r.status===401 || ++seguidos>=3){ if(MINIS.estado==='generando' && MINIS.corrida===corrida){ MINIS.estado='error'; MINIS.error=`/api/thumbs respondió ${r.status||'sin respuesta'}: ${r.j.error||'sin detalle'}`; } break; }
+      await new Promise(ok=>setTimeout(ok,4000*seguidos)); continue;
+    }
+    seguidos=0;
+    for(const x of r.j.listas||[]){ const it=porId.get(x.id); if(!it) continue; porId.delete(x.id); if(!it.thumb){ it.thumb=x.ruta; it.turl=''; MINIS.bytes+=it.bytes||0; } MINIS.hechas++; MINIS.vistas++; }
+    for(const f of r.j.fallas||[]){ if(!porId.has(f.id)) continue; porId.delete(f.id); MINIS.fallas.set(f.id, f); MINIS.vistas++; }
+    if(r.j.sin_procesar?.length) MINIS.cola.push(...r.j.sin_procesar);   // no le alcanzó el tiempo: vuelven a la fila
+    pintaMinis();
+  }
+}
+async function generarMinis(reintentar=false){
+  if(MINIS.estado==='generando') return;
+  if(MINIS.estado!=='pausado' || reintentar){
+    if(reintentar) MINIS.fallas.clear();
+    const pend=sinMiniatura().filter(x=>!MINIS.fallas.has(x.id)).sort((a,b)=>b.id-a.id);   // más recientes primero
+    porId.clear(); pend.forEach(x=>porId.set(x.id,x.it));
+    Object.assign(MINIS,{ cola:pend.map(x=>x.id), total:pend.length, vistas:0, hechas:0, bytes:0 });
+  }
+  if(!MINIS.cola.length){ pintaMinis(); return; }
+  const corrida=++MINIS.corrida; Object.assign(MINIS,{ estado:'generando', error:'', t0:Date.now(), base:MINIS.vistas }); pintaMinis();
+  await Promise.all(Array.from({ length:MINIS.paralelas }, trabajarMinis));
+  if(MINIS.corrida!==corrida) return;   // hubo pausa y reanudación: cierra la corrida nueva
+  if(MINIS.estado==='generando'){ MINIS.estado='terminado'; toast(`Miniaturas: ${MINIS.hechas.toLocaleString('es-MX')} generadas${MINIS.fallas.size?` · ${MINIS.fallas.size} fallaron`:''}`); }
+  pintaMinis(); if(vistaActual()==='galerias'){ renderGalerias(); revisarThumbs(); }
+}
+$('btnMinis').addEventListener('click', ()=>{ if(MINIS.estado==='generando'){ MINIS.estado='pausado'; pintaMinis(); } else generarMinis(); });
+$('btnMinisReint').addEventListener('click', ()=>generarMinis(true));
+$('mnParalelas').addEventListener('change', e=>{ MINIS.paralelas=Math.min(3,Math.max(1,Number(e.target.value)||2)); });
+window.addEventListener('beforeunload', e=>{ if(MINIS.estado==='generando'){ e.preventDefault(); e.returnValue=''; } });
 function renderGalerias(reset=false){
   const rapidas=[...clasif.values()].filter(c=>c.nivel===2 && c.rapida && (c.alias||'').trim()).sort((a,b)=>a.alias.localeCompare(b.alias,'es',{sensitivity:'base'}));
   if(reset) galPag=1;
@@ -1119,6 +1175,7 @@ function mostrarTab(t){
   document.querySelectorAll('#adminTabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   document.querySelectorAll('#v-admin [data-tab]').forEach(d=>d.hidden = d.dataset.tab!==t);
   if(t==='sistema'){ verificarSistema(); renderMigraciones(); }
+  if(t==='minis') pintaMinis();
 }
 $('adminTabs').addEventListener('click', e=>{ const b=e.target.closest('button[data-t]'); if(b) mostrarTab(b.dataset.t); });
 

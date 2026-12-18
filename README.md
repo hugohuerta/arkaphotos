@@ -20,7 +20,7 @@ api/traer.js             jala faltantes de la ruta pública o de una lista de UR
 api/sondear.js           determina el tamaño del lote (32→16→8→4→2→1) con HEAD a la ruta pública
 api/cola.js              procesa la cola de descarga por tandas (analizar / procesar / reintentar / limpiar)
 api/mejorar.js           reemplaza una foto JPG por su PNG del origen cuando existe
-api/thumbs.js            genera miniaturas webp (tras una subida y en backfill)
+api/thumbs.js            genera miniaturas webp (tras una subida y por lista de ids desde Admin › Miniaturas)
 api/_auth.js _origen.js _dims.js _thumb.js _version.js   utilidades compartidas (no son endpoints)
 supabase/migrations/     NN_descripcion.sql, 01–18, se corren en orden
 scripts/verificar.js     revisa versiones, migraciones, funciones, publicación y secretos
@@ -72,7 +72,7 @@ Cada cambio se sube con el bloque git de `CLAUDE.md` §3 (`git pull` → `node s
 - **Galerías**: por lote, con ★ favorita; filtro en cascada Tipo → Subgrupo → Detalle, formato (1:1, 16:9, 9:16, 4:3, 3:4), búsqueda de texto, filtro por tag y estado (todos / favoritas / incompletos / sin clasificar). "Editar" asigna nombre, clasificación (Tipo → Subgrupo → Detalle), notas y tags (existentes o nuevos al escribir). Etiqueta: `SUBGRUPO - DETALLE - <ts>` (o `LOTE - <ts>`), con `-A/-B` si el timestamp se repite. "+ Tag" agrega tags sin abrir el editor; ✕ en el tag lo quita. Vistas Cuadrícula / 2X / Pase (clic en una foto o ▶ Pase); Colapsar muestra solo la portada; ↓ ZIP descarga el lote (o las galerías visibles); ★ favorita y ✕ esconder por foto. Imágenes por URL firmada (1 h).
 - **Carga fotos**: pestaña *Cargar* (subida PNG/JPG con clasificación opcional para esa carga; resuelve copias `(n)`; sondea el tamaño del lote en la ruta pública y detecta faltantes; "TRAER" las descarga de `{ruta}/{nombre}`) y pestaña *Histórico* (todos los lotes, selección múltiple, clasificación masiva, validar faltantes).
 - **Carga de URL**: pega URLs o sube un .txt/.json (extrae todas las URLs de fotos y desenvuelve proxies de redimensión); "Analizar y encolar" agrupa por lote, sondea el tamaño de cada lote en la base de su URL, muestra cuántas fotos traerá (listadas + completadas) y las encola; "Procesar" las descarga por tandas (pausable, reanudable, con reintentos).
-- **Admin**: clasificación de galerías (árbol de 3 niveles), configuración (ruta pública, rango, tarifa, GB incluidos), Sistema (versiones servidas vs esperadas, migración aplicada vs esperada, `x-app-version` de cada función, protocolo de entrega, sello del repo y controles de operación), migraciones aplicadas, validación registro vs bucket.
+- **Admin**: Miniaturas (genera las pendientes con progreso, pausa y lista de las que fallan), clasificación de galerías (árbol de 3 niveles), configuración (ruta pública, rango, tarifa, GB incluidos), Sistema (versiones servidas vs esperadas, migración aplicada vs esperada, `x-app-version` de cada función, protocolo de entrega, sello del repo y controles de operación), migraciones aplicadas, validación registro vs bucket.
 
 ## Notas
 
