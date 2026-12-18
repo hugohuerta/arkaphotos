@@ -1,7 +1,7 @@
-// ARKAPHOTO v0.30.0 — Admin › Miniaturas: generar las pendientes con progreso, ritmo, pausa y lista de las que fallan
+// ARKAPHOTO v0.30.1 — fix Sistema: la validación registro vs bucket y el nombre de cada foto usan su archivo real (lotes con .jpg y .png); /api/config sin caché
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 
-const CFG = { VERSION: '0.30.0', MIGRACION_ESPERADA: 18, PROTOCOLO: '1.5', URL_TTL: 3600 };
+const CFG = { VERSION: '0.30.1', MIGRACION_ESPERADA: 18, PROTOCOLO: '1.5', URL_TTL: 3600 };
 // Funciones de api/ que Sistema verifica por su header x-app-version (scripts/verificar.js exige que estén todas; /api/version va aparte)
 const ENDPOINTS = ['/api/config','/api/auth/send','/api/auth/verify','/api/traer','/api/sondear','/api/cola','/api/mejorar','/api/thumbs'];
 // Controles de operación (protocolo §13–14): nombre visible y periodicidad en días
@@ -395,7 +395,8 @@ async function sondear(keys, forzar=false){
   await cargarLotesMeta(); return n;
 }
 function faltantes(L,key){ const h=rangoEsperado(L,key), o=[]; for(let i=1;i<=h;i++) if(!L.items.has(i)) o.push(i); return o; }
-const nombre = (L,n) => `${L.ts}-${L.hash}-${n}.${L.ext}`;
+// Nombre de archivo de una posición: el real de la foto si existe (un lote puede mezclar .jpg y .png); para una faltante, con la extensión del lote
+const nombre = (L,n) => { const it=L.items.get(n); return it?.ruta ? it.ruta.split('/').pop() : `${L.ts}-${L.hash}-${n}.${L.ext}`; };
 const urlDe = (L,n) => (cfg.base?cfg.base+'/':'')+nombre(L,n);
 function resumenLote(L,key){
   const items=[...L.items.values()];
@@ -1270,7 +1271,7 @@ async function verificarSistema(){
     fila('migración', j.migracion_aplicada===CFG.MIGRACION_ESPERADA?'ok':j.migracion_aplicada>CFG.MIGRACION_ESPERADA?'warn':'bad', `aplicada ${j.migracion_aplicada ?? '?'} · esperada ${CFG.MIGRACION_ESPERADA}`);
   }catch(e){ fila('/api/version','bad','sin respuesta: '+e.message); }
   for(const ep of ENDPOINTS){
-    try{ const r=await fetch(ep,{method:ep==='/api/config'?'GET':'POST',headers:{'Content-Type':'application/json'},body:ep==='/api/config'?undefined:'{}'}); const h=r.headers.get('x-app-version');
+    try{ const r=await fetch(ep,{method:ep==='/api/config'?'GET':'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:ep==='/api/config'?undefined:'{}'}); const h=r.headers.get('x-app-version');
       fila(ep, h===CFG.VERSION?'ok':h?'warn':'bad', h?`v${h}`:'sin x-app-version'); }catch(e){ fila(ep,'bad','sin respuesta'); }
   }
   const { count } = await sb.from('arkaphoto_imagenes').select('id',{count:'exact',head:true});
@@ -1321,16 +1322,28 @@ function renderRepo(sis, err){
   ].join('');
 }
 $('btnValidar').addEventListener('click', async ()=>{
-  $('valResumen').textContent='Comparando…'; const ul=$('valList'); ul.replaceChildren();
-  let sinObjeto=0, huerfanos=0, ok=0;
-  for(const [key,L] of lotes){
-    const { data, error } = await sb.storage.from(BUCKET).list(`${session.user.id}/${key}`,{limit:200});
-    if(error){ ul.insertAdjacentHTML('beforeend',`<li><span class="n">!</span><span>${esc(key)}</span><span class="note">${esc(error.message)}</span></li>`); continue; }
-    const enBucket=new Set((data||[]).filter(o=>o.id).map(o=>o.name)); // sin carpetas (t/ = miniaturas)
-    for(const [seq,it] of L.items){ const n=nombre(L,seq); if(enBucket.has(n)){ ok++; enBucket.delete(n);} else { sinObjeto++; ul.insertAdjacentHTML('beforeend',`<li><span class="n">!</span><span>${esc(n)}</span><span class="note">registrada pero sin archivo en el bucket</span></li>`);} }
-    for(const n of enBucket){ huerfanos++; ul.insertAdjacentHTML('beforeend',`<li><span class="n">!</span><span>${esc(key+'/'+n)}</span><span class="note">archivo en el bucket sin registro</span></li>`); }
-  }
-  $('valResumen').textContent=`${ok} coinciden · ${sinObjeto} registradas sin archivo · ${huerfanos} archivos sin registro`;
+  const b=$('btnValidar'); if(b.disabled) return; b.disabled=true;
+  const ul=$('valList'); ul.replaceChildren();
+  const claves=[...lotes.keys()], sinObjeto=[], huerfanos=[], errores=[]; let ok=0, hechos=0, i=0;
+  $('valResumen').textContent=`Comparando… 0 de ${claves.length.toLocaleString('es-MX')} galerías`;
+  // Cada foto se compara por el archivo que tiene registrado (ruta), no por la extensión del lote: un lote puede mezclar .jpg y .png
+  const uno=async key=>{
+    const L=lotes.get(key); let data, error;
+    try{ ({ data, error } = await sb.storage.from(BUCKET).list(`${session.user.id}/${key}`,{limit:200})); }catch(e){ error=e; }
+    if(error) errores.push([key, error.message||String(error)]);
+    else if(L){
+      const enBucket=new Set((data||[]).filter(o=>o.id).map(o=>o.name)); // sin carpetas (t/ = miniaturas)
+      for(const it of L.items.values()){ const n=it.ruta.split('/').pop(); if(enBucket.has(n)){ ok++; enBucket.delete(n); } else sinObjeto.push(n); }
+      for(const n of enBucket) huerfanos.push(key+'/'+n);
+    }
+    if(++hechos%25===0) $('valResumen').textContent=`Comparando… ${hechos.toLocaleString('es-MX')} de ${claves.length.toLocaleString('es-MX')} galerías`;
+  };
+  await Promise.all(Array.from({ length:6 }, async ()=>{ while(i<claves.length) await uno(claves[i++]); }));
+  const TOPE=300, li=(a,b)=>`<li><span class="n">!</span><span>${esc(a)}</span><span class="note">${esc(b)}</span></li>`;
+  const bloque=(lista,txt)=>lista.slice(0,TOPE).map(x=>li(x,txt)).join('')+(lista.length>TOPE?li(`… y ${(lista.length-TOPE).toLocaleString('es-MX')} más`,txt):'');
+  ul.innerHTML=errores.slice(0,TOPE).map(([k,m])=>li(k,'no se pudo listar: '+m)).join('')+bloque(sinObjeto.sort(),'registrada pero sin archivo en el bucket')+bloque(huerfanos.sort(),'archivo en el bucket sin registro');
+  $('valResumen').textContent=`${ok.toLocaleString('es-MX')} coinciden · ${sinObjeto.length.toLocaleString('es-MX')} registradas sin archivo · ${huerfanos.length.toLocaleString('es-MX')} archivos sin registro${errores.length?` · ${errores.length} galerías no se pudieron listar`:''} · ${claves.length.toLocaleString('es-MX')} galerías revisadas el ${fmtFH(new Date())}`;
+  b.disabled=false;
 });
 
 route();

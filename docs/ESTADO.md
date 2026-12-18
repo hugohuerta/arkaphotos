@@ -1,6 +1,6 @@
 # ESTADO · ARKAPHOTO
 
-Sesión: ARKAPHOTO — adopción protocolo 1.5 (antes: ARKAPHOTO — organizador de lotes) · Versión: v0.30.0 · Última migración: 18 (`supabase/migrations/18_miniaturas.sql`) · Protocolo de entrega: 1.5 · Actualizado: 2026-12-17
+Sesión: ARKAPHOTO — adopción protocolo 1.5 (antes: ARKAPHOTO — organizador de lotes) · Versión: v0.30.1 · Última migración: 18 (`supabase/migrations/18_miniaturas.sql`) · Protocolo de entrega: 1.5 · Actualizado: 2026-12-17
 
 ## 1. Qué es
 Organizador personal de imágenes de un generador. Sube lotes `<ts>-<hash>-<seq>.<ext>` (seq 1–32), detecta posiciones faltantes, las trae de una ruta pública (AWS) y guarda todo en Supabase Storage. Un solo usuario.
@@ -53,9 +53,9 @@ Detalle, accesos y lo que no consta: `docs/OPERACION.md` §1.
 ## 2. Estado por pieza
 | Pieza | Versión | Estado |
 |---|---|---|
-| `public/index.html` + `public/app.js` | v0.30.0 | Admin › Miniaturas con progreso. v0.29.0 desplegada: Sistema del 2026-12-17 21:54 con `index.html`, backend, migración 18, protocolo y sello (21:45, `sello.js`) en verde; `/api/config` en ámbar (ver §3.4) y los tres controles en ámbar |
-| `api/*` | v0.30.0 | versión única en `api/_version.js`; `/api/thumbs` acepta `{ids}` |
-| `api/auth/*` | v0.30.0 | sin cambio funcional desde v0.3.2; login real confirmado por Hugo (2026-10-29 22:43) |
+| `public/index.html` + `public/app.js` | v0.30.1 | fix de Sistema (validación registro vs bucket, `/api/config`). v0.30.0 (Admin › Miniaturas) en el repo: commit y sello del 2026-12-17 22:04. v0.29.0 desplegada: Sistema del 2026-12-17 21:54 con `index.html`, backend, migración 18, protocolo y sello (21:45, `sello.js`) en verde; `/api/config` en ámbar (ver §3.4) y los tres controles en ámbar |
+| `api/*` | v0.30.1 | versión única en `api/_version.js`; `/api/thumbs` acepta `{ids}` |
+| `api/auth/*` | v0.30.1 | sin cambio funcional desde v0.3.2; login real confirmado por Hugo (2026-10-29 22:43) |
 | `scripts/verificar.js`, `scripts/sello.js`, `public/sistema.json` | — | nuevos en v0.28.0; sellado por `sello.js` con 44 OK · 2 avisos · 0 errores |
 | mig 01, 02 | — | aplicadas (2910.1, verificado por el chat vía MCP) |
 | mig 03 | — | aplicada por el chat vía MCP (2910.3) |
@@ -79,7 +79,8 @@ Detalle, accesos y lo que no consta: `docs/OPERACION.md` §1.
 Ninguna.
 
 ## 3.4 Incidentes y hallazgos
-- 2026-12-17 · **Abierto** · Sistema muestra `/api/config` en ámbar con v0.27.0 mientras las demás funciones dicen v0.29.0. Lectura más probable (inferencia, por confirmar con 1712.3): la fila lee el header de una respuesta en caché; es la única función GET que se puede guardar (`public, max-age=300`) y su cuerpo no cambia entre versiones. No es una función sin desplegar. Corrección: hotfix v0.30.1, Sistema la pide con `cache: 'no-store'`.
+- 2026-12-17 · **Corregido en v0.30.1, por confirmar** · "Validación de archivos" listaba pares falsos (misma foto como `-N.png` sin archivo y `-N.jpg` sin registro): comparaba con la extensión del lote, no con la ruta registrada de cada foto. Tras la corrección, lo que quede en la lista son diferencias reales; conciliarlas (volver a traer, quitar el registro, registrar o borrar el archivo) es una entrega aparte.
+- 2026-12-17 · **Corregido en v0.30.1, por confirmar** · Sistema muestra `/api/config` en ámbar con v0.27.0 mientras las demás funciones dicen v0.29.0. Lectura más probable (inferencia, por confirmar con 1712.3): la fila lee el header de una respuesta en caché; es la única función GET que se puede guardar (`public, max-age=300`) y su cuerpo no cambia entre versiones. No es una función sin desplegar. Corrección: hotfix v0.30.1, Sistema la pide con `cache: 'no-store'`.
 - 2026-12-17 · **Abierto** · `supabase/migrations/01_inicial.sql` crea el bucket público y una policy de lectura para `public`; la 03 lo cierra. Correr la 01 sola reabre el bucket hasta correr la 03. Producción no está expuesta con la 03 aplicada (2910.3). Detalle en `docs/OPERACION.md` §1.3. Corrección: siguiente paso 2.
 - 2026-12-17 · **Por confirmar** · prueba ¿publicado? de la adopción: `/CLAUDE.md` y `/docs/ESTADO.md` deben dar 404 en producción.
 
@@ -94,8 +95,8 @@ Ninguna.
 - [asumido] 2026-10-29 · la ruta pública de AWS sirve los archivos sin firma (si no, TRAER devuelve 403 en todo).
 
 ## 3.6 Siguientes pasos
-1. Punto de control: 1712.1 ¿publicado? (crítica, de v0.28.0); 1712.2 segunda visita a Galerías sin descargas de miniaturas; 1712.4 Admin › Miniaturas avanza y termina; Sistema con v0.30.0.
-1a. Hotfix v0.30.1 · Sistema pide `/api/config` con `cache: 'no-store'` (hallazgo de §3.4); antes, 1712.3 para confirmar la causa.
+1. Punto de control: 1712.1 ¿publicado? (crítica, de v0.28.0); 1712.2 segunda visita a Galerías sin descargas de miniaturas; 1712.4 Admin › Miniaturas avanza y termina; 1712.5 resumen de "Comparar registro vs bucket"; Sistema con v0.30.1 y `/api/config` en verde.
+1a. Conciliar registro vs bucket con lo que arroje 1712.5: por foto registrada sin archivo, volver a traerla del origen o quitar el registro; por archivo sin registro, registrarlo o borrarlo. Se diseña junto con el borrado.
 1b. v0.31.0 · borrar fotos (papelera con `eliminado_en`, mig 19): tres decisiones planteadas a Hugo el 2026-12-17 (tipo de borrado, dónde vive, alcance), sin respuesta todavía.
 2. Hotfix: `01_inicial.sql` deja de crear el bucket público y la policy de lectura para `public` (hallazgo de §3.4).
 3. Primera revisión de seguridad (protocolo §13.2): Advisors, paquete S1–S8, accesos y MFA; fijar versiones exactas en `package.json`. Fecha en `sistema.json` → `controles.seguridad`.
